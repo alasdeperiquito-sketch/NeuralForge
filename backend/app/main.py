@@ -181,9 +181,9 @@ async def create_guest_session(response: Response, nf_guest: str | None = Cookie
 
 @app.post("/api/session/sync")
 async def sync_guest_session(
+    response: Response,
     authorization: str | None = Header(default=None),
     nf_guest: str | None = Cookie(default=None),
-    response: Response = None,
 ):
     user_id = verify_access_token(authorization)
     try:
