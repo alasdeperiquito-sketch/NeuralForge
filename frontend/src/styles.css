@@ -98,3 +98,10 @@
 .neural-legend-positive{background:#a78bfa}
 .neural-legend-negative{background:#38bdf8}
 @media(max-width:640px){.neural-playground-panel{padding:13px 10px}.neural-live-heading{align-items:flex-start;flex-direction:column;gap:4px}}
+
+
+/* Strong, unmistakable activation glow */
+.neural-live-svg .neuron-lit { filter: drop-shadow(0 0 5px rgba(167,139,250,.95)); }
+.neural-live-svg .neuron-lit:nth-child(odd) { animation: neuronPulse 1.8s ease-in-out infinite alternate; }
+.neural-live-svg .neuron-idle { opacity:.62; }
+@keyframes neuronPulse { from { opacity:.78; } to { opacity:1; } }
