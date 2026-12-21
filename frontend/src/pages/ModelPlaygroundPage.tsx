@@ -14,7 +14,7 @@ const datasetNames:Record<string,string>={xor:"XOR · Patrones lógicos",circles
 
 function NeuralNetworkView({network,architecture}:{network?:NetworkData;architecture:ModelInfo["architecture"]}) {
  const raw=Array.isArray(architecture.layers)&&architecture.layers.length&&typeof architecture.layers[0]==="number"?architecture.layers as number[]:[architecture.input_features??2,...(architecture.hidden_layers??[16,16]),architecture.output_features??(architecture.task==="regression"?1:2)];
- const sizes=(network?.layer_sizes??raw).map(n=>Math.min(n,12));
+ const sizes=(network?.layer_sizes??raw).map(n=>Math.min(n,16));
  const W=900,H=320,L=55,R=55,T=38,B=40;
  const px=(i:number)=>L+(sizes.length<=1?0:i*(W-L-R)/(sizes.length-1));
  const py=(i:number,n:number)=>T+(H-T-B)/(Math.max(n-1,1))*i;
