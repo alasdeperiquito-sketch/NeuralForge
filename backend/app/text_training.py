@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
 from .auth import require_user
+from .runtime import TORCH_TRAINING_LOCK
 
 router = APIRouter(prefix="/api/text", tags=["text-lab"])
 torch.set_num_threads(1)
@@ -234,7 +235,8 @@ def worker_loop():
                 time.sleep(2)
                 continue
             try:
-                train_claimed(row)
+                with TORCH_TRAINING_LOCK:
+                    train_claimed(row)
                 if current_status(row["id"]) == "running":
                     save_progress(row["id"],status="completed",finished_at=datetime.now(timezone.utc))
             except Exception as exc:
