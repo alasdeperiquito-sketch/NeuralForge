@@ -153,7 +153,7 @@ export default function CloudFilesPage() {
             <Icon size={20} color="#bca5f4"/>
             <div style={{flex:1,minWidth:160,overflow:"hidden"}}><b style={{display:"block",overflowWrap:"anywhere"}}>{displayName(file)}</b><small>{file.bucket === "user-datasets" ? "Dataset · " : "Archivo · "}{formatSize(Number(file.metadata?.size ?? 0))} · {mime || "Tipo desconocido"} · {formatDate(file.created_at)}</small></div>
             <button className="models-refresh" title="Descargar" aria-label={"Descargar "+file.name} onClick={() => void downloadFile(file)}><ArrowDownToLine size={14}/></button>
-            <button className="models-refresh" title="Eliminar" aria-label={"Eliminar "+file.name} onClick={() => setConfirmDelete(file)}><Trash2 size={14}/></button>
+            {file.bucket === "user-datasets" ? <Link className="models-refresh" to="/datasets" title="Gestionar dataset" aria-label="Gestionar dataset"><Database size={14}/></Link> : <button className="models-refresh" title="Eliminar" aria-label={"Eliminar "+file.name} onClick={() => setConfirmDelete(file)}><Trash2 size={14}/></button>}
           </div>;
         })}
       </div>}
@@ -161,7 +161,7 @@ export default function CloudFilesPage() {
 
     <div className="route-panel" style={{marginTop:18,borderColor:"#3a3150"}}>
       <div style={{display:"flex",alignItems:"center",gap:9,color:"#c4b5fd"}}><Cloud size={17}/><b style={{fontSize:12}}>Almacenamiento privado</b></div>
-      <p style={{marginBottom:0,color:"#a8a2b8",fontSize:11,lineHeight:1.7}}>Los archivos se almacenan en Supabase Storage con políticas de seguridad por cuenta. Las descargas usan enlaces temporales que caducan automáticamente. Esta biblioteca todavía no cambia automáticamente las ubicaciones de datasets o modelos existentes.</p>
+      <p style={{marginBottom:0,color:"#a8a2b8",fontSize:11,lineHeight:1.7}}>Los archivos se almacenan en Supabase Storage con políticas de seguridad por cuenta. Las descargas usan enlaces temporales que caducan automáticamente. Los datasets se muestran aquí como referencia, pero se gestionan desde Dataset Studio para mantener sincronizados sus registros y archivos. Los modelos siguen en Biblioteca de modelos.</p>
     </div>
 
     {confirmDelete && <div className="nf-modal-backdrop" role="presentation" onMouseDown={event => { if(event.target===event.currentTarget && !deleting) setConfirmDelete(null); }}>
