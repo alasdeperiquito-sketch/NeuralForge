@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Github, KeyRound, LogOut, Save, ShieldCheck, UserRound, MonitorSmartphone } from "lucide-react";
+import { CheckCircle2, Github, KeyRound, LogOut, Save, ShieldCheck, UserRound, MonitorSmartphone, Upload, Trash2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthContext";
 
@@ -23,6 +23,8 @@ export default function AccountPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [profile, setProfile] = useState<Profile>(emptyProfile);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState("");
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [savedProfile, setSavedProfile] = useState<Profile>(emptyProfile);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -65,6 +67,10 @@ export default function AccountPage() {
           : { ...emptyProfile, display_name: String(metadataName).slice(0, 48) };
         setProfile(next);
         setSavedProfile(next);
+        if (next.avatar_url) {
+          const { data: signed } = await supabase!.storage.from("neuralforge-avatars").createSignedUrl(next.avatar_url, 3600);
+          if (active && signed?.signedUrl) setAvatarPreviewUrl(signed.signedUrl);
+        } else if (active) setAvatarPreviewUrl("");
       }
       setProfileLoading(false);
     }
@@ -93,6 +99,73 @@ export default function AccountPage() {
       options: { redirectTo: `${window.location.origin}/account` }
     });
     if (error) { setError(error.message); setBusy(false); }
+  }
+
+  async function uploadAvatar(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !supabase || !user) return;
+    const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    if (!allowed.includes(file.type)) { setError("Formato no válido. Usa JPG, PNG, WEBP o GIF."); return; }
+    if (file.size > 3 * 1024 * 1024) { setError("La imagen no puede superar los 3 MB."); return; }
+    const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+    const path = user.id + "/avatar-" + Date.now() + "." + extension;
+    setBusy(true); setError(""); setMessage("");
+    const { error: uploadError } = await supabase.storage.from("neuralforge-avatars").upload(path, file, {
+      cacheControl: "3600", contentType: file.type, upsert: false
+    });
+    if (uploadError) {
+      setError("No se pudo subir la imagen: " + uploadError.message);
+      setBusy(false); return;
+    }
+    const updatedProfile = { ...profile, avatar_url: path };
+    const { error: saveError } = await supabase.from("neuralforge_profiles").upsert({
+      user_id: user.id,
+      display_name: updatedProfile.display_name.trim(),
+      bio: updatedProfile.bio.trim(),
+      avatar_url: path,
+      website: updatedProfile.website.trim(),
+      updated_at: new Date().toISOString()
+    }, { onConflict: "user_id" });
+    if (saveError) {
+      await supabase.storage.from("neuralforge-avatars").remove([path]);
+      setError("La imagen se subió, pero no se pudo guardar en el perfil: " + saveError.message);
+      setBusy(false); return;
+    }
+    const { data: signed } = await supabase.storage.from("neuralforge-avatars").createSignedUrl(path, 3600);
+    setProfile(updatedProfile);
+    setSavedProfile(updatedProfile);
+    setAvatarPreviewUrl(signed?.signedUrl ?? "");
+    if (savedProfile.avatar_url && savedProfile.avatar_url !== path) {
+      await supabase.storage.from("neuralforge-avatars").remove([savedProfile.avatar_url]);
+    }
+    setMessage("¡Foto de perfil actualizada!");
+    setBusy(false);
+  }
+
+  async function removeAvatar() {
+    if (!supabase || !user || !profile.avatar_url) return;
+    setBusy(true); setError(""); setMessage("");
+    const oldPath = profile.avatar_url;
+    const updatedProfile = { ...profile, avatar_url: "" };
+    const { error: saveError } = await supabase.from("neuralforge_profiles").upsert({
+      user_id: user.id,
+      display_name: updatedProfile.display_name.trim(),
+      bio: updatedProfile.bio.trim(),
+      avatar_url: "",
+      website: updatedProfile.website.trim(),
+      updated_at: new Date().toISOString()
+    }, { onConflict: "user_id" });
+    if (saveError) {
+      setError("No se pudo quitar la foto: " + saveError.message);
+      setBusy(false); return;
+    }
+    await supabase.storage.from("neuralforge-avatars").remove([oldPath]);
+    setProfile(updatedProfile);
+    setSavedProfile(updatedProfile);
+    setAvatarPreviewUrl("");
+    setMessage("Foto de perfil eliminada.");
+    setBusy(false);
   }
 
   async function saveProfile(event: React.FormEvent) {
@@ -185,7 +258,7 @@ export default function AccountPage() {
         </form>
       </> : user ? <>
         <div style={{display:"flex",alignItems:"center",gap:14,marginBottom:22}}>
-          {profile.avatar_url ? <img src={profile.avatar_url} alt="Avatar del perfil" style={{width:58,height:58,borderRadius:18,objectFit:"cover",border:"1px solid #49405f"}} onError={e=>{e.currentTarget.style.display="none";}}/> : <span className="nf-avatar" style={{width:58,height:58,fontSize:18,display:"grid",placeItems:"center"}}>{initials}</span>}
+          {avatarPreviewUrl ? <img src={avatarPreviewUrl} alt="Avatar del perfil" style={{width:58,height:58,borderRadius:18,objectFit:"cover",border:"1px solid #49405f"}}/> : <span className="nf-avatar" style={{width:58,height:58,fontSize:18,display:"grid",placeItems:"center"}}>{initials}</span>}
           <div style={{minWidth:0}}><b style={{color:"#eee",display:"block",overflowWrap:"anywhere"}}>{profile.display_name || user.email}</b><p style={{margin:"5px 0 0",fontSize:11,color:"#9693a8"}}>Cuenta conectada · {provider}</p><small style={{color:"#77768b"}}>{user.email}</small></div>
         </div>
         <form onSubmit={saveProfile} style={{display:"grid",gap:15}}>
@@ -195,7 +268,15 @@ export default function AccountPage() {
           </div>
           <label style={{color:"#c9c5d6",fontSize:12}}>Nombre para mostrar<input maxLength={48} required value={profile.display_name} onChange={e=>setProfile(p=>({...p,display_name:e.target.value}))} placeholder="¿Cómo te llamamos?" style={fieldStyle}/></label>
           <label style={{color:"#c9c5d6",fontSize:12}}>Biografía<textarea maxLength={240} rows={3} value={profile.bio} onChange={e=>setProfile(p=>({...p,bio:e.target.value}))} placeholder="Cuéntanos algo sobre ti (máx. 240 caracteres)" style={{...fieldStyle,resize:"vertical"}}/></label>
-          <label style={{color:"#c9c5d6",fontSize:12}}>URL del avatar<input type="url" maxLength={500} value={profile.avatar_url} onChange={e=>setProfile(p=>({...p,avatar_url:e.target.value}))} placeholder="https://..." style={fieldStyle}/><small style={{display:"block",color:"#77768b",marginTop:5}}>Por ahora admite una imagen mediante URL. La subida directa llegará con Cloud Storage (fase C).</small></label>
+          <div style={{display:"grid",gap:9}}>
+            <span style={{color:"#c9c5d6",fontSize:12}}>Foto de perfil</span>
+            <input ref={avatarInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={uploadAvatar} style={{display:"none"}}/>
+            <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+              <button type="button" className="primary-action" disabled={busy || profileLoading} onClick={()=>avatarInputRef.current?.click()} style={{display:"inline-flex",alignItems:"center",gap:8}}><Upload size={15}/> {busy?"Subiendo…":"Subir imagen"}</button>
+              {profile.avatar_url && <button type="button" disabled={busy} onClick={removeAvatar} style={{padding:"10px 12px",border:"1px solid #70404b",borderRadius:7,color:"#ffb3c0",display:"inline-flex",alignItems:"center",gap:7}}><Trash2 size={14}/> Quitar foto</button>}
+            </div>
+            <small style={{display:"block",color:"#77768b"}}>JPG, PNG, WEBP o GIF · máximo 3 MB. La imagen se guarda en tu almacenamiento privado.</small>
+          </div>
           <label style={{color:"#c9c5d6",fontSize:12}}>Sitio web<input type="url" maxLength={200} value={profile.website} onChange={e=>setProfile(p=>({...p,website:e.target.value}))} placeholder="https://tusitio.com" style={fieldStyle}/></label>
           <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
             <button className="primary-action" type="submit" disabled={busy || profileLoading || !profile.display_name.trim()} style={{display:"inline-flex",alignItems:"center",gap:8}}><Save size={15}/>{busy?"Guardando…":"Guardar perfil"}</button>
