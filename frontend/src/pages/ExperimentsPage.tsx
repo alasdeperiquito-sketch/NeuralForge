@@ -41,7 +41,7 @@ export default function ExperimentsPage() {
         if (group.id !== groupId) return group;
         const runs = group.runs.map(run => run.id === trialId ? { ...run, ...patch } : run);
         const finished = runs.every(run => run.status === "completed" || run.status === "failed");
-        return { ...group, runs, status: finished ? "completed" : "running" };
+        return { ...group, runs, status: finished ? "completed" as const : "running" as const };
       });
       persist(next); return next;
     });
