@@ -22,7 +22,7 @@ const formatSize = (bytes: number) => bytes < 1024
 const formatDate = (value?: string) => value
   ? new Date(value).toLocaleString(undefined, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
   : "Fecha no disponible";
-const safeFileName = (name: string) => name.normalize("NFKC").replace(/[\\/\\\\]/g, "_").replace(/[\\u0000-\\u001f]/g, "").trim().slice(0, 150) || "archivo";
+const safeFileName = (name: string) => name.normalize("NFKC").replaceAll("/", "_").replaceAll("\\", "_").replaceAll(String.fromCharCode(0), "").trim().slice(0, 150) || "archivo";
 
 export default function CloudFilesPage() {
   const { user, loading: authLoading } = useAuth();
@@ -147,7 +147,7 @@ export default function CloudFilesPage() {
           const Icon = mime.startsWith("image/") ? FileImage : mime.startsWith("text/") || mime.includes("json") || mime.includes("csv") ? FileText : File;
           return <div className="resource-row" key={file.name} style={{gap:12,flexWrap:"wrap"}}>
             <Icon size={20} color="#bca5f4"/>
-            <div style={{flex:1,minWidth:160,overflow:"hidden"}}><b style={{display:"block",overflowWrap:"anywhere"}}>{file.name.replace(/^\\d+-\\d+-/, "")}</b><small>{formatSize(Number(file.metadata?.size ?? 0))} · {mime || "Tipo desconocido"} · {formatDate(file.created_at)}</small></div>
+            <div style={{flex:1,minWidth:160,overflow:"hidden"}}><b style={{display:"block",overflowWrap:"anywhere"}}>{file.name.replace(/^[0-9]+-[0-9]+-/, "")}</b><small>{formatSize(Number(file.metadata?.size ?? 0))} · {mime || "Tipo desconocido"} · {formatDate(file.created_at)}</small></div>
             <button className="models-refresh" title="Descargar" aria-label={"Descargar "+file.name} onClick={() => void downloadFile(file)}><ArrowDownToLine size={14}/></button>
             <button className="models-refresh" title="Eliminar" aria-label={"Eliminar "+file.name} onClick={() => setConfirmDelete(file)}><Trash2 size={14}/></button>
           </div>;
@@ -164,7 +164,7 @@ export default function CloudFilesPage() {
       <section className="nf-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="nf-cloud-delete-title">
         <div className="nf-confirm-icon"><Trash2 size={20}/></div>
         <h2 id="nf-cloud-delete-title">¿Eliminar este archivo?</h2>
-        <p>Se eliminará «{confirmDelete.name.replace(/^\\d+-\\d+-/, "")}» de tu almacenamiento privado. Esta acción no se puede deshacer.</p>
+        <p>Se eliminará «{confirmDelete.name.replace(/^[0-9]+-[0-9]+-/, "")}» de tu almacenamiento privado. Esta acción no se puede deshacer.</p>
         <div className="nf-confirm-actions"><button className="nf-modal-secondary" disabled={deleting} onClick={() => setConfirmDelete(null)}><X size={14}/> Cancelar</button><button className="nf-modal-danger" disabled={deleting} onClick={() => void deleteFile()}>{deleting ? "Eliminando…" : "Sí, eliminar"}</button></div>
       </section>
     </div>}
