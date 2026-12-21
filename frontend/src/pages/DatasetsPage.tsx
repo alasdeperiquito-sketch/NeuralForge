@@ -76,6 +76,9 @@ export default function DatasetsPage() {
   const [missingMode, setMissingMode] = useState<MissingMode>("drop");
   const [normalize, setNormalize] = useState(true);
   const [trainPercent, setTrainPercent] = useState(70);
+  const [training, setTraining] = useState(false);
+  const [trainingMessage, setTrainingMessage] = useState("");
+  const [trainedModelId, setTrainedModelId] = useState("");
 
   const columns = useMemo(() => dataset?.columns.map(name => ({
     name, type: inferType((dataset?.rows ?? []).map(row => row[name] ?? "")),
@@ -112,7 +115,7 @@ export default function DatasetsPage() {
     if (!dataset || !features.length || !target || features.includes(target)) return null;
     const source = dataset.rows.filter(row => {
       const needed = [...features, target];
-      return missingMode === "fill" || needed.every(name => (row[name] ?? "").trim() !== "");
+      return (row[target] ?? "").trim() !== "" && (missingMode === "fill" || features.every(name => (row[name] ?? "").trim() !== ""));
     });
     if (!source.length) return null;
     const means: Record<string, number> = {};
@@ -146,6 +149,44 @@ export default function DatasetsPage() {
     const labeled = shuffled.map((row, index) => ({ ...row, split: index < trainCount ? "Entrenamiento" : index < trainCount + validationCount ? "Validación" : "Prueba" }));
     return { rows: labeled, targetValues, targetNumeric, removed: dataset.rows.length - source.length, trainCount, validationCount, testCount: shuffled.length - trainCount - validationCount };
   }, [dataset, features, target, missingMode, normalize, trainPercent]);
+
+  async function sendToTraining() {
+    if (!prepared || !dataset) return;
+    if (features.length > 16) { setTrainingMessage("El motor admite hasta 16 columnas de entrada."); return; }
+    const trainingRows = prepared.rows.filter(row => row.split === "Entrenamiento");
+    if (trainingRows.length < 2) { setTrainingMessage("Necesitas al menos dos filas de entrenamiento."); return; }
+    const classification = !prepared.targetNumeric;
+    if (classification && (prepared.targetValues.length < 2 || prepared.targetValues.length > 10)) { setTrainingMessage("La clasificación necesita entre 2 y 10 categorías distintas."); return; }
+    const targets = trainingRows.map(row => Number(row.values[target]));
+    if (targets.some(value => !Number.isFinite(value) || (classification && (!Number.isInteger(value) || value < 0)))) { setTrainingMessage("Hay etiquetas no válidas. Revisa la columna objetivo y los valores ausentes."); return; }
+    setTraining(true); setTrainingMessage("Enviando las filas de entrenamiento a PyTorch…"); setTrainedModelId("");
+    try {
+      const response = await fetch("https://neuralforge-api-qtzm.onrender.com/api/training/uploaded-runs", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: dataset.name.replace(/\.(csv|json)$/i, "") + " · NeuralForge",
+          features: trainingRows.map(row => features.map(name => Number(row.values[name]))), targets,
+          input_features: features.length, task: classification ? "classification" : "regression",
+          class_labels: classification ? prepared.targetValues : [],
+          hidden_layers: [32, 16], activation: "relu", optimizer: "adam", epochs: 60, learning_rate: 0.01
+        })
+      });
+      const job = await response.json();
+      if (!response.ok) throw new Error(job.detail || "No se pudo iniciar el entrenamiento.");
+      setTrainingMessage("Entrenamiento iniciado. Preparando la red…");
+      let current = job;
+      for (let attempt = 0; attempt < 600 && (current.status === "queued" || current.status === "running"); attempt++) {
+        await new Promise(resolve => window.setTimeout(resolve, 1000));
+        const statusResponse = await fetch("https://neuralforge-api-qtzm.onrender.com/api/training/custom-runs/" + job.id);
+        if (!statusResponse.ok) throw new Error("Se perdió la conexión con el entrenamiento.");
+        current = await statusResponse.json();
+        setTrainingMessage(current.status === "completed" ? "¡Modelo entrenado y guardado!" : current.status === "failed" ? current.error || "El entrenamiento ha fallado." : "Entrenando con tus datos… Época " + current.epoch + "/" + current.epochs + " · " + current.progress + "%");
+      }
+      if (current.status === "completed" && current.model_id) setTrainedModelId(current.model_id);
+      else if (current.status !== "failed") setTrainingMessage("El entrenamiento sigue activo en el servidor. Consulta la biblioteca de modelos más tarde.");
+    } catch (reason) { setTrainingMessage(reason instanceof Error ? reason.message : "Error al conectar con PyTorch."); }
+    finally { setTraining(false); }
+  }
 
   function downloadPrepared() {
     if (!prepared) return;
@@ -246,10 +287,17 @@ export default function DatasetsPage() {
               </table>
             </div>
             {!prepared.targetNumeric && <p style={{ color: "#858397", fontSize: 10 }}>Codificación de etiquetas: {prepared.targetValues.map((value, index) => \`\${value} = \${index}\`).join(" · ")}</p>}
+            <div style={{ marginTop: 18, padding: 16, border: "1px solid #49366e", borderRadius: 10, background: "#151020" }}>
+              <h3 style={{ margin: "0 0 7px", color: "#e5dcf7" }}>Entrenar con este dataset</h3>
+              <p style={{ color: "#a7a3b8", fontSize: 11, lineHeight: 1.6 }}>Se enviarán solo las filas de entrenamiento. NeuralForge creará una red MLP con capas 32 → 16, entrenará 60 épocas y guardará el modelo en tu biblioteca.</p>
+              <button className="primary-action" onClick={sendToTraining} disabled={training || !prepared || features.length > 16 || (!prepared.targetNumeric && (prepared.targetValues.length < 2 || prepared.targetValues.length > 10))}>{training ? "Entrenando…" : "Enviar al entrenamiento"}</button>
+              {trainingMessage && <p role="status" style={{ color: "#c4b5fd", fontSize: 11, marginTop: 10 }}>{trainingMessage}</p>}
+              {trainedModelId && <a href={"/models/" + trainedModelId} style={{ display: "inline-block", marginTop: 8, color: "#c4b5fd" }}>Abrir y probar el modelo entrenado →</a>}
+            </div>
           </>}
         </div>
       </>}
-      <p style={{ color: "#77768b", fontSize: 11, marginTop: 16 }}>La preparación se realiza en tu navegador. Puedes exportar el CSV procesado; la conexión automática con el motor PyTorch será una fase posterior.</p>
+      <p style={{ color: "#77768b", fontSize: 11, marginTop: 16 }}>La preparación se realiza en tu navegador. Al enviar al entrenamiento, solo se mandan las filas de entrenamiento al motor PyTorch; validación y prueba quedan fuera de esta primera versión.</p>
     </section>
   );
 }
