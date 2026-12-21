@@ -142,7 +142,7 @@ export default function CommunityPage() {
     <div className="page-kicker">NEURALFORGE / COMMUNITY</div>
     <div className="community-hero">
       <div className="community-hero-icon"><Users size={24}/></div>
-      <div className="community-hero-copy"><div className="community-eyebrow"><Sparkles size={12}/> ESPACIO DE CREADORES</div><h1>NeuralForge Community</h1><p>Descubre proyectos, comparte lo que aprendes y ayuda a otros a crear.</p></div>
+      <div className="community-hero-copy"><div className="community-eyebrow"><Sparkles size={12}/> ESPACIO DE CREADORES · BETA</div><h1>NeuralForge Community</h1><p>Descubre proyectos, comparte lo que aprendes y ayuda a otros a crear.</p></div>
       <button className="primary-action community-compose-trigger" onClick={() => setComposerOpen(value => !value)}><Plus size={15}/> Crear publicación</button>
     </div>
 
@@ -186,11 +186,11 @@ export default function CommunityPage() {
       })}
     </div>}
 
-    <div className="community-footer-note"><ShieldCheck size={15}/><span>Sin mensajes privados ni comentarios por ahora. Las publicaciones se pueden denunciar y cada autor puede eliminar las suyas.</span></div>
+    <div className="community-footer-note"><ShieldCheck size={15}/><span>Sin mensajes privados ni comentarios por ahora. Las publicaciones se pueden denunciar y cada autor puede eliminar las suyas. Los avisos quedan registrados; el panel de moderación se añadirá en una próxima versión.</span></div>
 
     {reportPost && <div className="nf-modal-backdrop" role="presentation" onMouseDown={event => {if(event.target===event.currentTarget&&!busy)setReportPost(null);}}>
       <section className="nf-confirm-modal community-dialog" role="dialog" aria-modal="true" aria-labelledby="community-report-title">
-        <div className="nf-confirm-icon"><AlertTriangle size={19}/></div><h2 id="community-report-title">Denunciar publicación</h2><p>Elige el motivo. El aviso se guardará para revisión.</p>
+        <div className="nf-confirm-icon"><AlertTriangle size={19}/></div><h2 id="community-report-title">Denunciar publicación</h2><p>Elige el motivo. El aviso quedará registrado.</p>
         <form onSubmit={submitReport}><label>Motivo<select value={reportReason} onChange={event=>setReportReason(event.target.value as ReportReason)}>{Object.entries(reportLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label>Detalles (opcional)<textarea rows={3} maxLength={240} value={reportDetails} onChange={event=>setReportDetails(event.target.value)} placeholder="Añade contexto si hace falta…"/></label><div className="nf-confirm-actions"><button type="button" className="nf-modal-secondary" onClick={()=>setReportPost(null)} disabled={busy}>Cancelar</button><button className="nf-modal-danger" disabled={busy}>{busy?"Enviando…":"Enviar aviso"}</button></div></form>
       </section>
     </div>}
