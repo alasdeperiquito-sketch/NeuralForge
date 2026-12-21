@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .auth import require_user
+from .auth import require_user, verify_access_token
 from .custom_training import build_network
 from .text_training import CharTransformer
 
@@ -31,6 +31,12 @@ def db():
     if not url:
         raise HTTPException(status_code=503, detail="La base de datos no está configurada.")
     return psycopg.connect(url, sslmode="require", connect_timeout=8)
+
+
+
+def require_account(authorization: str | None = Header(default=None)) -> str:
+    """API credentials are persistent, so only real Supabase accounts may manage them."""
+    return verify_access_token(authorization)
 
 
 def _key_hash(value: str) -> str:
@@ -96,7 +102,7 @@ def _generate_text(row, prompt: str, max_tokens: int, temperature: float = 0.8) 
 
 
 @router.get("/api/keys")
-async def list_api_keys(user_id: str = Depends(require_user)):
+async def list_api_keys(user_id: str = Depends(require_account)):
     with db() as conn, conn.cursor() as cur:
         cur.execute(
             """select id,name,key_prefix,created_at,last_used_at,revoked_at
@@ -113,7 +119,7 @@ async def list_api_keys(user_id: str = Depends(require_user)):
 
 
 @router.post("/api/keys", status_code=201)
-async def create_api_key(payload: CreateKeyRequest, user_id: str = Depends(require_user)):
+async def create_api_key(payload: CreateKeyRequest, user_id: str = Depends(require_account)):
     clean_name = payload.name.strip()
     if not clean_name:
         raise HTTPException(status_code=422, detail="El nombre de la clave no puede estar vacío.")
@@ -136,7 +142,7 @@ async def create_api_key(payload: CreateKeyRequest, user_id: str = Depends(requi
 
 
 @router.delete("/api/keys/{key_id}")
-async def revoke_api_key(key_id: uuid.UUID, user_id: str = Depends(require_user)):
+async def revoke_api_key(key_id: uuid.UUID, user_id: str = Depends(require_account)):
     with db() as conn, conn.cursor() as cur:
         cur.execute(
             """update public.neuralforge_api_keys set revoked_at=now()
