@@ -390,6 +390,34 @@ async def list_training_jobs(user_id: str = Depends(require_user)):
         return [public_job(row) for row in cursor.fetchall()]
 
 
+@router.delete("/api/training/jobs/{job_id}")
+async def delete_training_job(job_id: str, user_id: str = Depends(require_user)):
+    with db_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """delete from public.neuralforge_training_jobs
+               where id=%s and user_id=%s and status in ('completed','failed','cancelled')
+               returning id""",
+            (job_id, user_id),
+        )
+        deleted = cursor.fetchone()
+    if not deleted:
+        raise HTTPException(status_code=404, detail="No se encontró un registro terminado que puedas borrar.")
+    return {"deleted": True, "id": str(deleted["id"])}
+
+
+@router.delete("/api/training/jobs")
+async def clear_training_history(user_id: str = Depends(require_user)):
+    with db_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """delete from public.neuralforge_training_jobs
+               where user_id=%s and status in ('completed','failed','cancelled')
+               returning id""",
+            (user_id,),
+        )
+        deleted = cursor.fetchall()
+    return {"deleted": len(deleted)}
+
+
 @router.post("/api/training/jobs/{job_id}/{action}")
 async def control_training_job(job_id: str, action: Literal["pause", "resume", "cancel"], user_id: str = Depends(require_user)):
     transitions = {
