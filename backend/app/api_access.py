@@ -175,8 +175,8 @@ async def public_chat_completion(payload: ChatRequest, user_id: str = Depends(_a
         content = message.get("content", "")
         if not isinstance(content, str):
             raise HTTPException(status_code=422, detail="El contenido de cada mensaje debe ser texto.")
-        safe_messages.append(f"{role}: {content}")
-    prompt = "\n".join(safe_messages)[-1200:]
+        safe_messages.append(content)
+    prompt = "".join(safe_messages)[-1200:]
     result = _generate_text(
         {"architecture": row[2], "weights": row[3]}, prompt,
         payload.max_tokens, payload.temperature
@@ -185,7 +185,7 @@ async def public_chat_completion(payload: ChatRequest, user_id: str = Depends(_a
     return {
         "id": completion_id, "object": "chat.completion",
         "created": int(time.time()), "model": payload.model,
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": result},
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": result[len(prompt):]},
                      "finish_reason": "length"}],
         "usage": {"prompt_tokens": len(prompt), "completion_tokens": payload.max_tokens,
                   "total_tokens": len(prompt) + payload.max_tokens},
@@ -210,11 +210,11 @@ async def workspace_chat(model_id: uuid.UUID, payload: ChatRequest, user_id: str
         content = message.get("content", "")
         if not isinstance(content, str):
             raise HTTPException(status_code=422, detail="El contenido debe ser texto.")
-        safe_messages.append(f"{str(message.get('role','user'))[:16]}: {content}")
+        safe_messages.append(content)
     prompt = "\n".join(safe_messages)[-1200:]
     result = _generate_text({"architecture": row[2], "weights": row[3]}, prompt,
                             payload.max_tokens, payload.temperature)
-    return {"model": str(row[0]), "model_name": row[1], "text": result}
+    return {"model": str(row[0]), "model_name": row[1], "text": result[len(prompt):]}
 
 
 @router.get("/api/models/{model_id}/export")
