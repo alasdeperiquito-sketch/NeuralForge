@@ -33,7 +33,7 @@ function parseCsv(source: string): DatasetRow[] {
   if (row.some(value => value.trim() !== "")) records.push(row);
   if (records.length < 2) throw new Error("El CSV debe incluir una cabecera y al menos una fila de datos.");
   if (records.length - 1 > MAX_ROWS) throw new Error("El archivo supera el límite de 50.000 filas.");
-  const headers = records[0].map((value, index) => value.trim() || \`columna_\${index + 1}\`);
+  const headers = records[0].map((value, index) => value.trim() || `columna_${index + 1}`);
   return records.slice(1).map(values => Object.fromEntries(headers.map((header, index) => [header, values[index]?.trim() ?? ""])));
 }
 
@@ -214,7 +214,7 @@ export default function DatasetsPage() {
         <div className="list-heading"><h2><Upload size={16}/> Importar datos</h2><span>Máximo 10 MB · 50.000 filas</span></div>
         <input ref={inputRef} type="file" accept=".csv,.json,application/json,text/csv" style={{ display: "none" }} onChange={event => importFile(event.target.files?.[0])}/>
         <div role="button" tabIndex={0} onClick={() => inputRef.current?.click()} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") inputRef.current?.click(); }} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); importFile(event.dataTransfer.files?.[0]); }}
-          style={{ margin: 16, minHeight: 180, border: \`1px dashed \${dragging ? "#a78bfa" : "#51436f"}\`, borderRadius: 12, background: dragging ? "#211a32" : "#12121d", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 10, cursor: "pointer", padding: 22, textAlign: "center" }}>
+          style={{ margin: 16, minHeight: 180, border: `1px dashed ${dragging ? "#a78bfa" : "#51436f"}`, borderRadius: 12, background: dragging ? "#211a32" : "#12121d", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 10, cursor: "pointer", padding: 22, textAlign: "center" }}>
           <span style={{ width: 48, height: 48, display: "grid", placeItems: "center", borderRadius: 14, color: "#c5a5ff", background: "#2b2042" }}><Upload size={23}/></span>
           <b style={{ color: "#e5dcf7" }}>{busy ? "Leyendo dataset…" : "Arrastra tu archivo aquí"}</b>
           <span style={{ color: "#9290a5", fontSize: 12 }}>o haz clic para buscarlo en tu dispositivo</span>
@@ -279,14 +279,14 @@ export default function DatasetsPage() {
               <article className="metric-card"><span>Validación</span><strong>{prepared.validationCount}</strong><small>Para comprobar el aprendizaje</small></article>
               <article className="metric-card"><span>Prueba</span><strong>{prepared.testCount}</strong><small>Para evaluación final</small></article>
             </div>
-            <p style={{ color: "#a7a3b8", fontSize: 10 }}>Objetivo: <b>{target}</b> · {prepared.targetNumeric ? "Regresión / valor numérico" : \`Clasificación · \${prepared.targetValues.length} categorías codificadas\`}</p>
+            <p style={{ color: "#a7a3b8", fontSize: 10 }}>Objetivo: <b>{target}</b> · {prepared.targetNumeric ? "Regresión / valor numérico" : `Clasificación · ${prepared.targetValues.length} categorías codificadas`}</p>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
                 <thead><tr style={{ background: "#171522", color: "#c9b5f5" }}>{[...features, target, "conjunto"].map(name => <th key={name} style={cellStyle}>{name}</th>)}</tr></thead>
                 <tbody>{prepared.rows.slice(0, 8).map((row, index) => <tr key={index}>{[...features, target].map(name => <td key={name} style={cellStyle}>{Number(row.values[name]).toFixed(3)}</td>)}<td style={cellStyle}>{row.split}</td></tr>)}</tbody>
               </table>
             </div>
-            {!prepared.targetNumeric && <p style={{ color: "#858397", fontSize: 10 }}>Codificación de etiquetas: {prepared.targetValues.map((value, index) => \`\${value} = \${index}\`).join(" · ")}</p>}
+            {!prepared.targetNumeric && <p style={{ color: "#858397", fontSize: 10 }}>Codificación de etiquetas: {prepared.targetValues.map((value, index) => `${value} = ${index}`).join(" · ")}</p>}
             <div style={{ marginTop: 18, padding: 16, border: "1px solid #49366e", borderRadius: 10, background: "#151020" }}>
               <h3 style={{ margin: "0 0 7px", color: "#e5dcf7" }}>Entrenar con este dataset</h3>
               <p style={{ color: "#a7a3b8", fontSize: 11, lineHeight: 1.6 }}>Se enviarán solo las filas de entrenamiento. NeuralForge creará una red MLP con capas 32 → 16, entrenará 60 épocas y guardará el modelo en tu biblioteca.</p>
