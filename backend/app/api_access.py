@@ -70,6 +70,10 @@ class ChatRequest(BaseModel):
     temperature: float = Field(default=0.8, ge=0.1, le=1.5)
 
 
+class PredictRequest(BaseModel):
+    inputs: list[float] = Field(min_length=1, max_length=16)
+
+
 class ImportModelRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=120)
     archive_base64: str = Field(min_length=1, max_length=28_000_000)
@@ -169,6 +173,58 @@ async def public_api_models(user_id: str = Depends(_api_owner)):
          "owned_by": "neuralforge", "name": r[1], "type": r[2]}
         for r in rows
     ]}
+
+
+@router.post("/v1/models/{model_id}/predict")
+async def public_model_prediction(model_id: uuid.UUID, payload: PredictRequest, user_id: str = Depends(_api_owner)):
+    with db() as conn, conn.cursor() as cur:
+        cur.execute(
+            """select model_type,architecture,weights from public.neuralforge_models
+               where id=%s and user_id=%s""",
+            (model_id, user_id),
+        )
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Modelo no encontrado en tu biblioteca.")
+    model_type, architecture, weights = row
+    if model_type == "text-transformer":
+        raise HTTPException(status_code=400, detail="Los modelos de texto usan /v1/chat/completions.")
+    try:
+        if model_type == "mlp-circles":
+            model = torch.nn.Sequential(
+                torch.nn.Linear(2, 32), torch.nn.ReLU(),
+                torch.nn.Linear(32, 32), torch.nn.ReLU(),
+                torch.nn.Linear(32, 2),
+            )
+            task = "classification"
+        else:
+            task = architecture.get("task", "classification")
+            model, _ = build_network(
+                architecture.get("hidden_layers", [16, 16]),
+                architecture.get("activation", "relu"), task,
+                int(architecture.get("input_features", 2)),
+                architecture.get("output_features"),
+            )
+        if len(payload.inputs) != int(architecture.get("input_features", 2)):
+            raise HTTPException(status_code=422, detail=f"El modelo necesita {architecture.get('input_features', 2)} entradas.")
+        model.load_state_dict(torch.load(io.BytesIO(bytes(weights)), map_location="cpu", weights_only=True))
+        model.eval()
+        with torch.no_grad():
+            output = model(torch.tensor([payload.inputs], dtype=torch.float32))[0]
+            if task == "regression":
+                return {"model_id": str(model_id), "task": task,
+                        "predicted_values": [round(float(v), 6) for v in output.tolist()]}
+            probabilities = torch.softmax(output, dim=0).tolist()
+        labels = architecture.get("class_labels", ["Clase " + str(i) for i in range(len(probabilities))])
+        index = int(max(range(len(probabilities)), key=lambda i: probabilities[i]))
+        return {"model_id": str(model_id), "task": task, "predicted_index": index,
+                "predicted_class": labels[index],
+                "probabilities": [{"label": labels[i], "probability": round(float(v) * 100, 2)}
+                                  for i, v in enumerate(probabilities)]}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="No se pudo ejecutar el modelo con esas entradas.") from exc
 
 
 @router.post("/v1/chat/completions")
