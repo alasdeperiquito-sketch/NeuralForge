@@ -114,16 +114,23 @@ async def list_api_keys(user_id: str = Depends(require_user)):
 
 @router.post("/api/keys", status_code=201)
 async def create_api_key(payload: CreateKeyRequest, user_id: str = Depends(require_user)):
+    clean_name = payload.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=422, detail="El nombre de la clave no puede estar vacío.")
+    with db() as conn, conn.cursor() as cur:
+        cur.execute("select count(*) from public.neuralforge_api_keys where user_id=%s and revoked_at is null", (user_id,))
+        if int(cur.fetchone()[0]) >= 10:
+            raise HTTPException(status_code=409, detail="Puedes tener hasta 10 claves activas. Revoca una para crear otra.")
     token = "nf_live_" + secrets.token_urlsafe(32)
     prefix = token[:16]
     with db() as conn, conn.cursor() as cur:
         cur.execute(
             """insert into public.neuralforge_api_keys(user_id,name,key_prefix,key_hash)
                values (%s,%s,%s,%s) returning id,created_at""",
-            (user_id, payload.name.strip(), prefix, _key_hash(token)),
+            (user_id, clean_name, prefix, _key_hash(token)),
         )
         row = cur.fetchone()
-    return {"id": str(row[0]), "name": payload.name.strip(), "prefix": prefix,
+    return {"id": str(row[0]), "name": clean_name, "prefix": prefix,
             "key": token, "created_at": row[1].isoformat(),
             "warning": "Copia esta clave ahora. No volverá a mostrarse completa."}
 
@@ -187,8 +194,8 @@ async def public_chat_completion(payload: ChatRequest, user_id: str = Depends(_a
         "created": int(time.time()), "model": payload.model,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": result[len(prompt):]},
                      "finish_reason": "length"}],
-        "usage": {"prompt_tokens": len(prompt), "completion_tokens": payload.max_tokens,
-                  "total_tokens": len(prompt) + payload.max_tokens},
+        "usage": {"prompt_characters": len(prompt), "completion_characters": len(result) - len(prompt),
+                  "total_characters": len(result)},
         "model_name": row[1],
         "note": "Modelo de generación por caracteres; su calidad y vocabulario dependen del dataset de entrenamiento."
     }
