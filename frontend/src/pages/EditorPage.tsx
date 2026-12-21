@@ -1,7 +1,89 @@
-import { useState } from "react";
-import { Play, Square, Code2, Workflow, Database, BrainCircuit, Activity } from "lucide-react";
-export default function EditorPage(){
- const [running,setRunning]=useState(false);
- const source=["import torch","import torch.nn as nn","import torch.optim as optim","","class NeuralNetwork(nn.Module):","    def __init__(self):","        super().__init__()","        self.layers = nn.Sequential(","            nn.Linear(784, 256),","            nn.ReLU(),","            nn.Linear(256, 10)","        )","","    def forward(self, x):","        return self.layers(x)","","model = NeuralNetwork()","# Tu próximo modelo empieza aquí."].join("\n");
- return <section className="route-page editor-route"><div className="page-kicker">NEURALFORGE / IDE</div><h1>Editor de modelos</h1><p className="page-lead">Programa en Python y prepara tu arquitectura de red neuronal.</p><div className="ide-grid"><div className="ide-code"><div className="ide-title"><Code2 size={15}/> train.py <button onClick={()=>setRunning(!running)}>{running?<><Square size={13}/> Detener</>:<><Play size={13}/> Ejecutar</>}</button></div><pre>{source}</pre></div><div className="ide-flow"><div className="ide-title"><Workflow size={15}/> Vista del flujo</div>{[[Database,"Dataset","MNIST"],[BrainCircuit,"Modelo","NeuralNetwork · CNN"],[Activity,"Entrenamiento","20 épocas · LR 0.001"]].map(([Icon,name,detail]:any)=><div className="mini-flow-node" key={name}><Icon size={16}/><div><b>{name}</b><small>{detail}</small></div></div>)}</div></div><div className="route-panel editor-console"><h2>Consola</h2><p>{running?"Preparando ejecución...":"Esperando una ejecución."}</p><small>El motor Python se conectará en la siguiente fase.</small></div></section>;
+import { useEffect, useMemo, useState } from "react";
+import { Check, Clipboard, Code2, Play, RotateCcw, Save, Square } from "lucide-react";
+
+const starterCode = `import torch
+import torch.nn as nn
+import torch.optim as optim
+
+class NeuralNetwork(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.layers = nn.Sequential(
+            nn.Linear(784, 256),
+            nn.ReLU(),
+            nn.Linear(256, 10)
+        )
+
+    def forward(self, x):
+        return self.layers(x)
+
+model = NeuralNetwork()
+# Tu próximo modelo empieza aquí.
+`;
+
+export default function EditorPage() {
+  const [source, setSource] = useState(() => {
+    try { return localStorage.getItem("neuralforge-python-draft") ?? starterCode; }
+    catch { return starterCode; }
+  });
+  const [saved, setSaved] = useState(true);
+  const [notice, setNotice] = useState("Borrador cargado");
+  const lineCount = useMemo(() => source.split("\n").length, [source]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("neuralforge-python-draft", source);
+      setSaved(true);
+    } catch {
+      setNotice("No se pudo guardar en este navegador");
+    }
+  }, [source]);
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(source);
+      setNotice("Código copiado al portapapeles");
+    } catch {
+      setNotice("No se pudo acceder al portapapeles");
+    }
+  }
+
+  function restoreCode() {
+    setSource(starterCode);
+    setNotice("Plantilla restaurada");
+  }
+
+  return (
+    <section className="route-page editor-route">
+      <div className="page-kicker">NEURALFORGE / IDE</div>
+      <h1>Editor de modelos</h1>
+      <p className="page-lead">Escribe y prepara tu arquitectura de red neuronal en Python.</p>
+      <div className="editor-toolbar">
+        <div className="editor-file"><Code2 size={15}/> train.py <span className="editor-dirty">{saved ? "Guardado local" : "Cambios pendientes"}</span></div>
+        <div className="editor-actions">
+          <button onClick={copyCode}><Clipboard size={14}/> Copiar</button>
+          <button onClick={restoreCode}><RotateCcw size={14}/> Restaurar</button>
+          <button className="editor-run-disabled" disabled title="La ejecución se habilitará al conectar el backend"><Play size={14}/> Ejecutar</button>
+        </div>
+      </div>
+      <div className="code-editor-shell">
+        <div className="code-gutter" aria-hidden="true">{Array.from({length: lineCount}, (_, i) => <span key={i}>{i + 1}</span>)}</div>
+        <textarea
+          className="python-editor"
+          aria-label="Código Python"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          value={source}
+          onChange={event => { setSource(event.target.value); setSaved(false); setNotice("Borrador actualizado"); }}
+        />
+      </div>
+      <div className="editor-meta"><span>Python 3 · UTF-8</span><span>{source.length} caracteres · {lineCount} líneas</span></div>
+      <div className="route-panel editor-console">
+        <h2>Consola</h2>
+        <p><span className="console-prompt">›</span> {notice}</p>
+        <small>El código se guarda como borrador en este navegador. La ejecución real estará disponible al conectar el backend aislado de Python.</small>
+      </div>
+    </section>
+  );
 }
