@@ -1,0 +1,234 @@
+import io
+import math
+import os
+import threading
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+import psycopg
+import torch
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+router = APIRouter()
+custom_jobs: dict[str, dict[str, Any]] = {}
+jobs_lock = threading.Lock()
+torch.set_num_threads(1)
+
+
+class CustomTrainingRequest(BaseModel):
+    name: str = Field(default="Mi red neuronal", min_length=1, max_length=80)
+    dataset: Literal["xor", "circles", "spiral", "regression"] = "xor"
+    hidden_layers: list[int] = Field(default=[16, 16], min_length=1, max_length=4)
+    activation: Literal["relu", "tanh", "sigmoid", "leaky_relu"] = "relu"
+    optimizer: Literal["adam", "sgd"] = "adam"
+    epochs: int = Field(default=40, ge=1, le=200)
+    learning_rate: float = Field(default=0.01, ge=0.0001, le=0.1)
+
+
+def db_connection():
+    url = os.getenv("DATABASE_URL")
+    if not url:
+        raise RuntimeError("DATABASE_URL no está configurada.")
+    return psycopg.connect(url, sslmode="require", connect_timeout=8)
+
+
+def make_dataset(kind: str, count: int = 1200):
+    generator = torch.Generator().manual_seed(42)
+    if kind == "xor":
+        x = torch.rand((count, 2), generator=generator) * 2 - 1
+        y = ((x[:, 0] * x[:, 1]) > 0).long()
+        return x, y, "classification", ["Cuadrante A", "Cuadrante B"]
+    if kind == "circles":
+        x = torch.rand((count, 2), generator=generator) * 2 - 1
+        y = (torch.linalg.vector_norm(x, dim=1) > 0.58).long()
+        return x, y, "classification", ["Interior", "Exterior"]
+    if kind == "spiral":
+        half = count // 2
+        parts = []
+        labels = []
+        for cls in (0, 1):
+            t = torch.rand(half, generator=generator) * (math.pi * 4)
+            radius = t / (math.pi * 4)
+            angle = t + cls * math.pi
+            points = torch.stack((radius * torch.cos(angle), radius * torch.sin(angle)), dim=1)
+            noise = torch.randn((half, 2), generator=generator) * 0.06
+            parts.append(points + noise)
+            labels.append(torch.full((half,), cls, dtype=torch.long))
+        return torch.cat(parts), torch.cat(labels), "classification", ["Espiral 1", "Espiral 2"]
+    x = torch.rand((count, 2), generator=generator) * 2 - 1
+    y = (torch.sin(math.pi * x[:, 0]) * torch.cos(math.pi * x[:, 1])).unsqueeze(1)
+    return x, y, "regression", ["Valor predicho"]
+
+
+def activation_layer(name: str):
+    return {
+        "relu": torch.nn.ReLU,
+        "tanh": torch.nn.Tanh,
+        "sigmoid": torch.nn.Sigmoid,
+        "leaky_relu": torch.nn.LeakyReLU,
+    }[name]()
+
+
+def build_network(hidden_layers: list[int], activation: str, task: str):
+    modules: list[torch.nn.Module] = []
+    sizes = [2, *hidden_layers, 1 if task == "regression" else 2]
+    for index in range(len(sizes) - 1):
+        modules.append(torch.nn.Linear(sizes[index], sizes[index + 1]))
+        if index < len(sizes) - 2:
+            modules.append(activation_layer(activation))
+    return torch.nn.Sequential(*modules), sizes
+
+
+def network_snapshot(model, features, sizes):
+    display_sizes = [min(size, 12) for size in sizes]
+    probe = features[:12]
+    layer_activations = [probe[:1, :display_sizes[0]].squeeze(0).detach().tolist()]
+    current = probe
+    linear_layers = [layer for layer in model if isinstance(layer, torch.nn.Linear)]
+    activation_layers = [layer for layer in model if not isinstance(layer, torch.nn.Linear)]
+    for index, linear in enumerate(linear_layers):
+        current = linear(current)
+        if index < len(activation_layers):
+            current = activation_layers[index](current)
+        values = current[:12, :display_sizes[index + 1]].mean(dim=0).detach().tolist()
+        layer_activations.append(values)
+    connections = []
+    for index, linear in enumerate(linear_layers):
+        weights = linear.weight.detach()[:display_sizes[index + 1], :display_sizes[index]].cpu()
+        edges = []
+        for target in range(weights.shape[0]):
+            for source in range(weights.shape[1]):
+                edges.append({
+                    "from": source,
+                    "to": target,
+                    "weight": round(float(weights[target, source]), 4),
+                })
+        connections.append(edges)
+    return {
+        "layer_sizes": display_sizes,
+        "activations": [[round(float(v), 4) for v in layer] for layer in layer_activations],
+        "connections": connections,
+    }
+
+
+def save_custom_model(model_id, name, model, architecture, metrics):
+    buffer = io.BytesIO()
+    torch.save(model.state_dict(), buffer)
+    with db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                insert into public.neuralforge_models
+                    (id, name, model_type, architecture, weights, metrics)
+                values (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    model_id, name, "mlp-custom",
+                    psycopg.types.json.Jsonb(architecture),
+                    buffer.getvalue(), psycopg.types.json.Jsonb(metrics),
+                ),
+            )
+
+
+def run_custom_training(job_id: str, model_id: str, payload: CustomTrainingRequest):
+    try:
+        features, labels, task, class_labels = make_dataset(payload.dataset)
+        model, sizes = build_network(payload.hidden_layers, payload.activation, task)
+        optimizer_class = torch.optim.Adam if payload.optimizer == "adam" else torch.optim.SGD
+        optimizer = optimizer_class(model.parameters(), lr=payload.learning_rate)
+        loss_fn = torch.nn.MSELoss() if task == "regression" else torch.nn.CrossEntropyLoss()
+        with jobs_lock:
+            custom_jobs[job_id]["status"] = "running"
+            custom_jobs[job_id]["started_at"] = datetime.now(timezone.utc).isoformat()
+
+        for epoch in range(payload.epochs):
+            model.train()
+            optimizer.zero_grad()
+            output = model(features)
+            loss = loss_fn(output, labels.float() if task == "regression" else labels)
+            loss.backward()
+            optimizer.step()
+            model.eval()
+            with torch.no_grad():
+                output = model(features)
+                if task == "regression":
+                    metric = float(torch.sqrt(torch.mean((output - labels) ** 2)).item())
+                else:
+                    metric = float((output.argmax(dim=1) == labels).float().mean().item() * 100)
+                snapshot = network_snapshot(model, features, sizes)
+            with jobs_lock:
+                job = custom_jobs[job_id]
+                job.update({
+                    "epoch": epoch + 1,
+                    "progress": round((epoch + 1) / payload.epochs * 100),
+                    "loss": round(float(loss.item()), 6),
+                    "accuracy": round(metric, 2) if task == "classification" else None,
+                    "rmse": round(metric, 5) if task == "regression" else None,
+                    "network": snapshot,
+                })
+
+        architecture = {
+            "input_features": 2,
+            "hidden_layers": payload.hidden_layers,
+            "activation": payload.activation,
+            "output_features": sizes[-1],
+            "layers": sizes,
+            "dataset": payload.dataset,
+            "task": task,
+            "class_labels": class_labels,
+            "optimizer": payload.optimizer,
+            "learning_rate": payload.learning_rate,
+        }
+        metrics = {
+            "epochs": payload.epochs,
+            "loss": round(float(loss.item()), 6),
+            "accuracy": round(metric, 2) if task == "classification" else None,
+            "rmse": round(metric, 5) if task == "regression" else None,
+        }
+        save_custom_model(model_id, payload.name, model, architecture, metrics)
+        with jobs_lock:
+            custom_jobs[job_id].update({
+                "status": "completed",
+                "model_id": model_id,
+                "finished_at": datetime.now(timezone.utc).isoformat(),
+            })
+    except Exception as exc:
+        with jobs_lock:
+            custom_jobs[job_id].update({
+                "status": "failed",
+                "error": str(exc)[:300],
+                "finished_at": datetime.now(timezone.utc).isoformat(),
+            })
+
+
+@router.post("/api/training/custom-runs", status_code=202)
+async def create_custom_training(payload: CustomTrainingRequest):
+    if not os.getenv("DATABASE_URL"):
+        raise HTTPException(status_code=503, detail="Configura DATABASE_URL para guardar los modelos.")
+    if any(width < 2 or width > 64 for width in payload.hidden_layers):
+        raise HTTPException(status_code=422, detail="Cada capa oculta debe tener entre 2 y 64 neuronas.")
+    with jobs_lock:
+        if any(job["status"] in ("queued", "running") for job in custom_jobs.values()):
+            raise HTTPException(status_code=409, detail="Ya hay un entrenamiento personalizado en curso.")
+        job_id, model_id = str(uuid.uuid4()), str(uuid.uuid4())
+        custom_jobs[job_id] = {
+            "id": job_id, "model_id": model_id, "name": payload.name,
+            "model": "mlp-custom", "dataset": payload.dataset,
+            "status": "queued", "epochs": payload.epochs, "epoch": 0,
+            "progress": 0, "loss": None, "accuracy": None, "rmse": None,
+            "network": None, "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    thread = threading.Thread(target=run_custom_training, args=(job_id, model_id, payload), daemon=True)
+    thread.start()
+    return custom_jobs[job_id]
+
+
+@router.get("/api/training/custom-runs/{job_id}")
+async def get_custom_training(job_id: str):
+    with jobs_lock:
+        job = custom_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Entrenamiento no encontrado.")
+        return dict(job)
