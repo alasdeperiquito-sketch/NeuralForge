@@ -47,7 +47,7 @@ export default function CloudFilesPage() {
       supabase.storage.from("user-datasets").list(user.id, { limit: 100, sortBy: { column: "created_at", order: "desc" } })
     ]);
     if (generalResult.error || datasetResult.error) setError("No se pudieron cargar todos los archivos: " + (generalResult.error?.message ?? datasetResult.error?.message));
-    const generalFiles = (generalResult.data ?? []).filter(item => item.id !== null).map(item => ({ ...item, bucket: BUCKET as const }));
+    const generalFiles = (generalResult.data ?? []).filter(item => item.id !== null).map(item => ({ ...item, bucket: BUCKET }));
     const datasetFiles = (datasetResult.data ?? []).filter(item => item.id !== null).map(item => ({ ...item, bucket: "user-datasets" as const }));
     setFiles([...generalFiles, ...datasetFiles].sort((a,b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime()) as CloudFile[]);
     setLoading(false);
