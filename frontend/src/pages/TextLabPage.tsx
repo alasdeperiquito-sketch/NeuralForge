@@ -29,8 +29,9 @@ export default function TextLabPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudieron recuperar los entrenamientos.");
       if (!cancelled) {
-        const active = (data as Job[]).find(item => ["queued", "running"].includes(item.status));
-        if (active) setJob(active);
+        const jobs = data as Job[];
+        const visibleJob = jobs.find(item => ["queued", "running"].includes(item.status)) ?? jobs[0];
+        if (visibleJob) setJob(visibleJob);
       }
     }).catch(error => { if (!cancelled) setMessage(error instanceof Error ? error.message : "Error recuperando trabajos."); });
     return () => { cancelled = true; };
