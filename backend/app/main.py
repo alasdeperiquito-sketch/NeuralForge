@@ -7,10 +7,10 @@ from typing import Any
 
 import psycopg
 import torch
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from .custom_training import build_network, router as custom_training_router, start_training_worker
+from .auth import require_user\nfrom .custom_training import build_network, router as custom_training_router, start_training_worker
 from .text_training import router as text_training_router, start_text_worker
 
 torch.set_num_threads(1)
@@ -34,7 +34,7 @@ app.add_middleware(
     allow_origins=origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 jobs: dict[str, dict[str, Any]] = {}
@@ -83,7 +83,7 @@ def build_mlp() -> torch.nn.Sequential:
     )
 
 
-def save_model(model_id: str, model: torch.nn.Module, epochs: int, loss: float, accuracy: float) -> None:
+def save_model(model_id: str, model: torch.nn.Module, epochs: int, loss: float, accuracy: float, user_id: str) -> None:
     buffer = io.BytesIO()
     torch.save(model.state_dict(), buffer)
     architecture = {
@@ -111,11 +111,11 @@ def save_model(model_id: str, model: torch.nn.Module, epochs: int, loss: float, 
                 """,
                 (model_id, name, "mlp-circles",
                  psycopg.types.json.Jsonb(architecture), buffer.getvalue(),
-                 psycopg.types.json.Jsonb(metrics)),
+                 psycopg.types.json.Jsonb(metrics), user_id),
             )
 
 
-def train_demo(job_id: str, model_id: str, epochs: int) -> None:
+def train_demo(job_id: str, model_id: str, epochs: int, user_id: str) -> None:
     try:
         generator = torch.Generator().manual_seed(42)
         features = torch.rand((1200, 2), generator=generator) * 2 - 1
@@ -151,7 +151,7 @@ def train_demo(job_id: str, model_id: str, epochs: int) -> None:
 
         final_loss = round(loss.item(), 5)
         final_accuracy = round(accuracy * 100, 2)
-        save_model(model_id, model, epochs, final_loss, final_accuracy)
+        save_model(model_id, model, epochs, final_loss, final_accuracy, user_id)
 
         with jobs_lock:
             jobs[job_id]["status"] = "completed"
@@ -194,7 +194,7 @@ async def engine_status():
 
 
 @app.post("/api/training/runs", status_code=202)
-async def create_training_run(payload: TrainingRequest, background_tasks: BackgroundTasks):
+async def create_training_run(payload: TrainingRequest, background_tasks: BackgroundTasks, user_id: str = Depends(require_user)):
     if not os.getenv("DATABASE_URL"):
         raise HTTPException(
             status_code=503,
@@ -215,15 +215,15 @@ async def create_training_run(payload: TrainingRequest, background_tasks: Backgr
             "progress": 0,
             "loss": None,
             "accuracy": None,
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(timezone.utc).isoformat(),\n            "user_id": user_id,
         }
 
-    background_tasks.add_task(train_demo, job_id, model_id, payload.epochs)
+    background_tasks.add_task(train_demo, job_id, model_id, payload.epochs, user_id)
     return jobs[job_id]
 
 
 @app.get("/api/training/runs/{job_id}")
-async def get_training_run(job_id: str):
+async def get_training_run(job_id: str, user_id: str = Depends(require_user)):
     with jobs_lock:
         job = jobs.get(job_id)
         if job is None:
@@ -232,7 +232,7 @@ async def get_training_run(job_id: str):
 
 
 @app.get("/api/models")
-async def list_models():
+async def list_models(user_id: str = Depends(require_user)):
     with database_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
@@ -260,7 +260,7 @@ async def list_models():
 
 
 @app.get("/api/models/{model_id}")
-async def get_model(model_id: uuid.UUID):
+async def get_model(model_id: uuid.UUID, user_id: str = Depends(require_user)):
     with database_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
@@ -284,7 +284,7 @@ async def get_model(model_id: uuid.UUID):
 
 
 @app.delete("/api/models/{model_id}")
-async def delete_model(model_id: uuid.UUID):
+async def delete_model(model_id: uuid.UUID, user_id: str = Depends(require_user)):
     with database_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
@@ -298,7 +298,7 @@ async def delete_model(model_id: uuid.UUID):
 
 
 @app.post("/api/models/{model_id}/predict")
-async def predict(model_id: uuid.UUID, payload: PredictionRequest):
+async def predict(model_id: uuid.UUID, payload: PredictionRequest, user_id: str = Depends(require_user)):
     with database_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
