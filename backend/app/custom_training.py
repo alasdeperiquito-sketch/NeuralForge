@@ -402,6 +402,46 @@ async def list_training_jobs(user_id: str = Depends(require_user)):
         return [public_job(row) for row in cursor.fetchall()]
 
 
+class ConsoleCommand(BaseModel):
+    command: str = Field(min_length=1, max_length=40)
+
+
+@router.get("/api/training/jobs/{job_id}/logs")
+async def get_training_logs(job_id: str, user_id: str = Depends(require_user)):
+    with db_connection() as connection, connection.cursor() as cursor:
+        cursor.execute("select logs from public.neuralforge_training_jobs where id=%s and user_id=%s", (job_id, user_id))
+        row = cursor.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Entrenamiento no encontrado.")
+    return {"logs": row["logs"] or []}
+
+
+@router.post("/api/training/jobs/{job_id}/console")
+async def run_console_command(job_id: str, payload: ConsoleCommand, user_id: str = Depends(require_user)):
+    command = payload.command.strip().lower()
+    with db_connection() as connection, connection.cursor() as cursor:
+        cursor.execute("select status, epoch, epochs, progress, loss, accuracy, rmse from public.neuralforge_training_jobs where id=%s and user_id=%s", (job_id, user_id))
+        job = cursor.fetchone()
+        if not job:
+            raise HTTPException(status_code=404, detail="Entrenamiento no encontrado.")
+        if command == "help":
+            output = "Comandos disponibles: help, status, metrics, pause, resume, cancel."
+        elif command == "status":
+            output = f"Estado: {job['status']} · Época: {job['epoch']}/{job['epochs']} · Progreso: {job['progress']}%"
+        elif command == "metrics":
+            output = f"Loss: {job['loss']} · Accuracy: {job['accuracy']} · RMSE: {job['rmse']}"
+        elif command in ("pause", "resume", "cancel"):
+            transitions = {"pause": (("running",), "paused"), "resume": (("paused",), "queued"), "cancel": (("queued", "running", "paused"), "cancelled")}
+            allowed, target = transitions[command]
+            cursor.execute("update public.neuralforge_training_jobs set status=%s, updated_at=now(), finished_at=case when %s='cancelled' then now() else finished_at end where id=%s and user_id=%s and status=any(%s) returning status", (target, target, job_id, user_id, list(allowed)))
+            if not cursor.fetchone():
+                raise HTTPException(status_code=409, detail="Comando no válido para el estado actual.")
+            output = f"Comando ejecutado · nuevo estado: {target}"
+        else:
+            raise HTTPException(status_code=400, detail="Comando no reconocido. Escribe help.")
+    append_job_log(job_id, "command", "$ " + command + " · " + output)
+    return {"command": command, "output": output}
+
 @router.delete("/api/training/jobs/{job_id}")
 async def delete_training_job(job_id: str, user_id: str = Depends(require_user)):
     with db_connection() as connection, connection.cursor() as cursor:
