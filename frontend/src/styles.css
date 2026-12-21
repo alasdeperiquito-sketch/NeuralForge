@@ -122,3 +122,24 @@
 .model-delete-actions button:disabled{opacity:.55;cursor:wait}
 .model-delete-error{display:block;margin:0 0 9px;color:#ff9caf;font-size:10px}
 @media(max-width:720px){.saved-model-row{position:relative}.model-delete-confirm{right:0}}
+
+
+/* Experiment comparison laboratory */
+.custom-builder textarea{display:block;width:100%;padding:10px;background:#0b0b13;border:1px solid #343247;color:#eee;border-radius:6px;font:11px/1.6 'DM Mono',monospace;resize:vertical}
+.experiment-study{margin-top:14px;min-width:0;overflow:hidden}
+.experiment-table-wrap{width:100%;overflow-x:auto;margin-top:12px}
+.experiment-comparison{width:100%;border-collapse:collapse;min-width:760px;text-align:left}
+.experiment-comparison th{padding:10px 9px;background:#171523;color:#9e98b5;font-size:9px;font-weight:650;letter-spacing:.5px;white-space:nowrap}
+.experiment-comparison td{padding:11px 9px;border-bottom:1px solid #292638;color:#d9d5e5;font-size:10px;white-space:nowrap}
+.experiment-comparison tbody tr:last-child td{border-bottom:0}
+.experiment-comparison .experiment-winner td{background:#211b31;color:#f0e7ff}
+.experiment-comparison .experiment-winner td:first-child{color:#d7b86f}
+.experiment-progress-text{display:block;margin-top:4px;color:#8f8ba3;font-size:9px}
+.experiment-best{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;padding:13px;border:1px solid #57452b;background:#211d18;border-radius:8px;color:#e5c27b}
+.experiment-best>div{display:flex;flex-direction:column;gap:4px;flex:1;min-width:180px}
+.experiment-best b{font-size:11px;color:#f0d7a1}
+.experiment-best span{font-size:10px;color:#c2b9a8}
+.experiment-best .open-trained-model{margin-top:0}
+.experiment-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.experiment-actions .secondary-action{display:inline-flex;align-items:center;gap:6px}
+@media(max-width:640px){.experiment-study{padding:13px}.experiment-study .training-panel-heading{align-items:flex-start;flex-direction:column}.experiment-best{align-items:flex-start}.experiment-best .open-trained-model{width:100%;justify-content:center}}
