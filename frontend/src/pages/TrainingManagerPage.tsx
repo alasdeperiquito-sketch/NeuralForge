@@ -8,7 +8,7 @@ type Job = {
   status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
   epochs: number; epoch: number; progress: number; loss: number | null;
   accuracy: number | null; rmse: number | null; error: string | null;
-  created_at: string | null; updated_at: string | null;
+  created_at: string | null; started_at: string | null; updated_at: string | null;
 };
 const labels: Record<Job["status"], string> = {
   queued: "En cola", running: "Entrenando", paused: "Pausado",
@@ -18,12 +18,27 @@ function when(value: string | null) {
   if (!value) return "—";
   return new Date(value).toLocaleString();
 }
+function etaFor(job: Job, now: number) {
+  if (job.status !== "running" || !job.started_at || job.progress <= 0 || job.progress >= 100) return null;
+  const elapsed = Math.max(0, (now - new Date(job.started_at).getTime()) / 1000);
+  if (!elapsed) return null;
+  const seconds = Math.ceil(elapsed * (100 - job.progress) / job.progress);
+  if (seconds < 60) return `~${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `~${minutes} min ${seconds % 60} s`;
+  return `~${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
 
 export default function TrainingManagerPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [etaClock, setEtaClock] = useState(Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setEtaClock(Date.now()), 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const refresh = useCallback(async () => {
     try {
       const response = await fetch(`${API}/api/training/jobs`);
@@ -79,7 +94,7 @@ export default function TrainingManagerPage() {
         <div className="manager-job-list">{jobs.map(job => <article className="manager-job" key={job.id}>
           <div className="manager-job-top"><div><b>{job.name}</b><small>{job.dataset} · {job.model} · {job.id.slice(0, 8)}{job.source === "text" ? " · Text Lab" : ""}</small></div><span className={`job-status ${job.status}`}>{labels[job.status]}</span></div>
           <div className="training-progress-track"><div style={{ width: `${job.progress}%` }}/></div>
-          <div className="manager-job-meta"><span>{job.progress}% · Época {job.epoch}/{job.epochs}</span><span>{job.loss == null ? "Loss —" : `Loss ${job.loss}`}{job.accuracy != null ? ` · Accuracy ${job.accuracy}%` : job.rmse != null ? ` · RMSE ${job.rmse}` : ""}</span></div>
+          <div className="manager-job-meta"><span>{job.progress}% · Época {job.epoch}/{job.epochs}</span><span>{job.loss == null ? "Loss —" : `Loss ${job.loss}`}{job.accuracy != null ? ` · Accuracy ${job.accuracy}%` : job.rmse != null ? ` · RMSE ${job.rmse}` : ""}{etaFor(job, etaClock) ? ` · Restante ${etaFor(job, etaClock)}` : ""}</span></div>
           {job.error && <p className="training-error">{job.error}</p>}
           <div className="manager-job-bottom"><small>Creado: {when(job.created_at)}</small><div className="manager-actions">
             {job.status === "running" && <button className="secondary-action" disabled={busy === job.id} onClick={() => act(job.id, "pause")}><CirclePause size={14}/> Pausar</button>}
@@ -93,6 +108,6 @@ export default function TrainingManagerPage() {
       <article className="route-panel"><Cpu/><h3>Advanced Training</h3><p>La cola ya separa el control de trabajos del tipo de entrenador. El siguiente módulo añadirá batches, validación, schedulers y arquitecturas más grandes.</p><span className="engine-pill">Siguiente fase</span></article>
       <article className="route-panel"><Database/><h3>Local Engine · Offline</h3><p>La aplicación instalable de Windows ejecutará PyTorch localmente, guardará checkpoints en disco y sincronizará resultados cuando vuelva Internet.</p><span className="engine-pill">Preparación de arquitectura</span></article>
     </div>
-    <p className="training-footnote"><RefreshCw size={13}/> Actualización automática cada 2,5 s · Checkpoint guardado al finalizar cada época · Entrenamientos MLP y Transformers de texto · Checkpoints por época.</p>
+    <p className="training-footnote"><RefreshCw size={13}/> Cola actualizada cada 2,5 s · ETA recalculada cada 10 s · Checkpoint guardado al finalizar cada época · Entrenamientos MLP y Transformers de texto · Checkpoints por época.</p>
   </section>;
 }
