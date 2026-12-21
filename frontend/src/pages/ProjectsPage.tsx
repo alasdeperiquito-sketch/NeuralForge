@@ -98,6 +98,7 @@ export default function ProjectsPage() {
     </div>
 
     <div className="quick-links">
+      <Link to="/cloud"><Cloud size={15}/> Mis archivos en la nube <ArrowUpRight size={13}/></Link>
       <Link to="/datasets"><Database size={15}/> Dataset Studio <ArrowUpRight size={13}/></Link>
       <Link to="/models"><BrainCircuit size={15}/> Biblioteca de modelos <ArrowUpRight size={13}/></Link>
       <Link to="/training-manager"><Activity size={15}/> Training Manager <ArrowUpRight size={13}/></Link>
@@ -132,9 +133,10 @@ export default function ProjectsPage() {
       </div>)}
     </div>
 
-    <div className="route-panel" style={{borderColor:"#3a3150"}}>
-      <div style={{display:"flex",alignItems:"center",gap:9,color:"#c4b5fd"}}><Clock3 size={17}/><b style={{fontSize:12}}>Siguiente integración de la nube</b></div>
-      <p style={{marginBottom:0}}>Los proyectos y datasets ya se consultan con las políticas privadas de tu cuenta. La asociación segura de modelos y trabajos de entrenamiento necesita adaptar también el motor backend para identificar al usuario que los creó; por eso todavía no mezclamos esas estadísticas con las de tu espacio personal.</p>
+    <div className="route-panel workspace-cloud-card" style={{borderColor:"#3a3150"}}>
+      <div style={{display:"flex",alignItems:"center",gap:9,color:"#c4b5fd"}}><Cloud size={18}/><b style={{fontSize:12}}>Tu espacio personal y tu nube</b></div>
+      <p>Mi espacio de trabajo es tu panel de control: aquí organizas proyectos, datasets y accesos. Mis archivos es tu biblioteca de almacenamiento: desde allí puedes subir, descargar y gestionar archivos generales. Los datasets se siguen administrando desde Dataset Studio para mantener sincronizados sus registros y archivos.</p>
+      <Link to="/cloud" className="workspace-cloud-link">Abrir Mis archivos <ArrowUpRight size={14}/></Link>
     </div>
     {confirmProject && <div className="nf-modal-backdrop" role="presentation" onMouseDown={event => { if(event.target===event.currentTarget) setConfirmProject(null); }}>
       <section className="nf-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="nf-project-confirm-title">
