@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, BrainCircuit, Cpu, Gauge, Play, RefreshCw, Layers3, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useTraining, type TrainingJob as Job } from "../training/TrainingContext";
+import { useTraining, type NetworkSnapshot } from "../training/TrainingContext";
 
 const API = "https://neuralforge-api-qtzm.onrender.com";
 
