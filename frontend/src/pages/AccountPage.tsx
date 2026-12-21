@@ -26,11 +26,11 @@ export default function AccountPage() {
     setBusy(false);
   }
 
-  async function signInWithGoogle() {
+  async function signInWithProvider(provider: "google" | "discord") {
     if (!supabase) { setError("Falta configurar la conexión de Supabase en el despliegue."); return; }
     setBusy(true); setError(""); setMessage("");
     const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
+      provider,
       options: { redirectTo: `${window.location.origin}/account` }
     });
     if (error) { setError(error.message); setBusy(false); }
@@ -62,9 +62,23 @@ export default function AccountPage() {
           <button onClick={()=>{setMode("signin");setMessage("");setError("");}} style={{padding:"9px 14px",borderRadius:7,background:mode==="signin"?"#33254d":"#151520",color:"#e8defc"}}>Iniciar sesión</button>
           <button onClick={()=>{setMode("signup");setMessage("");setError("");}} style={{padding:"9px 14px",borderRadius:7,background:mode==="signup"?"#33254d":"#151520",color:"#e8defc"}}>Crear cuenta</button>
         </div>
-        <button type="button" onClick={signInWithGoogle} disabled={busy} style={{width:"100%",padding:12,borderRadius:7,border:"1px solid #454258",background:"#fff",color:"#222",fontWeight:600,cursor:"pointer",marginBottom:14}}>
-          {busy ? "Conectando…" : "Continuar con Google"}
-        </button>
+        <div style={{display:"grid",gap:10,marginBottom:18}}>
+          <button type="button" onClick={()=>signInWithProvider("google")} disabled={busy} aria-label="Continuar con Google" style={{width:"100%",minHeight:46,padding:"11px 16px",borderRadius:8,border:"1px solid #dadce0",background:"#fff",color:"#3c4043",fontWeight:600,fontSize:13,cursor:busy?"wait":"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:12,opacity:busy?0.7:1}}>
+            <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+              <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/>
+              <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.74 7.18l7.73 6C44.43 38.05 46.98 31.9 46.98 24.55Z"/>
+              <path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.2A23.9 23.9 0 0 0 0 24c0 3.87.93 7.52 2.56 10.78l7.97-6.19Z"/>
+              <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.44-4.88 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/>
+            </svg>
+            {busy ? "Conectando…" : "Continuar con Google"}
+          </button>
+          <button type="button" onClick={()=>signInWithProvider("discord")} disabled={busy} aria-label="Continuar con Discord" style={{width:"100%",minHeight:46,padding:"11px 16px",borderRadius:8,border:"1px solid #5865f2",background:"#5865f2",color:"#fff",fontWeight:600,fontSize:13,cursor:busy?"wait":"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:12,opacity:busy?0.7:1}}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M19.73 5.33A18.2 18.2 0 0 0 15.25 4c-.2.36-.43.85-.59 1.23a16.9 16.9 0 0 0-5.32 0A12.7 12.7 0 0 0 8.75 4a18.1 18.1 0 0 0-4.49 1.34C1.42 9.53.65 13.63 1.03 17.67a18 18 0 0 0 5.5 2.78c.44-.6.83-1.24 1.17-1.91-.64-.24-1.25-.54-1.83-.9.15-.11.3-.23.44-.35 3.53 1.65 7.36 1.65 10.85 0 .14.12.29.24.44.35-.58.36-1.2.66-1.84.9.34.67.73 1.31 1.17 1.91a18 18 0 0 0 5.5-2.78c.45-4.68-.77-8.74-3.7-12.34ZM8.1 15.25c-1.06 0-1.93-.97-1.93-2.16s.85-2.16 1.93-2.16 1.95.98 1.93 2.16c0 1.19-.85 2.16-1.93 2.16Zm7.8 0c-1.06 0-1.93-.97-1.93-2.16s.85-2.16 1.93-2.16 1.95.98 1.93 2.16c0 1.19-.85 2.16-1.93 2.16Z"/>
+            </svg>
+            {busy ? "Conectando…" : "Continuar con Discord"}
+          </button>
+        </div>
         <div style={{display:"flex",alignItems:"center",gap:12,color:"#77768b",fontSize:11,marginBottom:14}}><span style={{height:1,background:"#343247",flex:1}}/> O con correo electrónico <span style={{height:1,background:"#343247",flex:1}}/></div>
         <form onSubmit={submit} style={{display:"grid",gap:14}}>
           <label style={{color:"#c9c5d6",fontSize:12}}>Correo electrónico<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu@correo.com" style={{display:"block",width:"100%",marginTop:7,padding:12,borderRadius:7,border:"1px solid #343247",background:"#0b0b13",color:"#eee"}}/></label>
