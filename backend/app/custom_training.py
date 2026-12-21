@@ -286,7 +286,7 @@ def run_claimed_job(row):
         loss.backward()
         optimizer.step()
         model.eval()
-        with torch.no_grad():
+        with torch.inference_mode():
             output = model(features)
             metric = float(torch.sqrt(torch.mean((output - labels) ** 2)).item()) if task == "regression" else float((output.argmax(dim=1) == labels).float().mean().item() * 100)
             snapshot = network_snapshot(model, features, sizes)
