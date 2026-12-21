@@ -1,8 +1,11 @@
-import { useMemo, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Database, Download, FileJson, FileSpreadsheet, SlidersHorizontal, Upload, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, CheckCircle2, CloudUpload, Database, Download, FileJson, FileSpreadsheet, FolderOpen, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { supabase } from "../lib/supabase";
+import { useAuth } from "../auth/AuthContext";
 
 type DatasetRow = Record<string, string>;
-type Dataset = { name: string; format: "CSV" | "JSON"; columns: string[]; rows: DatasetRow[]; bytes: number };
+type Dataset = { name: string; format: "CSV" | "JSON"; columns: string[]; rows: DatasetRow[]; bytes: number; file: File };
+type SavedDataset = { id: string; name: string; format: "CSV" | "JSON"; storage_path: string; size_bytes: number; row_count: number; columns: string[]; created_at: string };
 type MissingMode = "drop" | "fill";
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_ROWS = 50000;
@@ -66,6 +69,7 @@ function csvCell(value: string | number) {
 }
 
 export default function DatasetsPage() {
+  const { user } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dataset, setDataset] = useState<Dataset | null>(null);
   const [error, setError] = useState("");
@@ -79,6 +83,11 @@ export default function DatasetsPage() {
   const [training, setTraining] = useState(false);
   const [trainingMessage, setTrainingMessage] = useState("");
   const [trainedModelId, setTrainedModelId] = useState("");
+  const [savedDatasets, setSavedDatasets] = useState<SavedDataset[]>([]);
+  const [savedDatasetId, setSavedDatasetId] = useState("");
+  const [cloudMessage, setCloudMessage] = useState("");
+  const [savingCloud, setSavingCloud] = useState(false);
+  const [loadingSaved, setLoadingSaved] = useState(false);
 
   const columns = useMemo(() => dataset?.columns.map(name => ({
     name, type: inferType((dataset?.rows ?? []).map(row => row[name] ?? "")),
@@ -86,7 +95,69 @@ export default function DatasetsPage() {
   })) ?? [], [dataset]);
   const numericColumns = columns.filter(column => column.type === "Numérico").map(column => column.name);
 
-  async function importFile(file?: File) {
+  async function refreshSavedDatasets() {
+    if (!supabase || !user) { setSavedDatasets([]); return; }
+    setLoadingSaved(true);
+    const { data, error } = await supabase.from("neuralforge_datasets").select("id,name,format,storage_path,size_bytes,row_count,columns,created_at").order("created_at", { ascending: false });
+    if (error) setCloudMessage("No se pudieron cargar tus datasets guardados: " + error.message);
+    else setSavedDatasets((data ?? []) as SavedDataset[]);
+    setLoadingSaved(false);
+  }
+
+  useEffect(() => { void refreshSavedDatasets(); }, [user?.id]);
+
+  async function saveDatasetToCloud(imported: Dataset) {
+    if (!user || !supabase) {
+      setCloudMessage("Dataset importado en esta sesión. Inicia sesión para guardarlo permanentemente en tu cuenta.");
+      return;
+    }
+    setSavingCloud(true); setCloudMessage("Subiendo el archivo a tu espacio privado…");
+    const safeName = imported.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const storagePath = `${user.id}/${crypto.randomUUID()}-${safeName}`;
+    const contentType = imported.format === "CSV" ? "text/csv" : "application/json";
+    const { error: uploadError } = await supabase.storage.from("user-datasets").upload(storagePath, imported.file, { contentType, upsert: false });
+    if (uploadError) {
+      setCloudMessage("No se pudo subir el archivo: " + uploadError.message);
+      setSavingCloud(false); return;
+    }
+    const { data, error: insertError } = await supabase.from("neuralforge_datasets").insert({
+      user_id: user.id, name: imported.name, format: imported.format, storage_path: storagePath,
+      size_bytes: imported.bytes, row_count: imported.rows.length, columns: imported.columns
+    }).select("id").single();
+    if (insertError) {
+      await supabase.storage.from("user-datasets").remove([storagePath]);
+      setCloudMessage("El archivo se subió, pero no se pudo registrar: " + insertError.message);
+    } else {
+      setSavedDatasetId(data.id);
+      setCloudMessage("✓ Dataset guardado en tu cuenta y en Supabase Storage.");
+      await refreshSavedDatasets();
+    }
+    setSavingCloud(false);
+  }
+
+  async function openSavedDataset(item: SavedDataset) {
+    if (!supabase) return;
+    setCloudMessage("Descargando dataset guardado…");
+    const { data, error } = await supabase.storage.from("user-datasets").download(item.storage_path);
+    if (error || !data) { setCloudMessage("No se pudo descargar el dataset: " + (error?.message ?? "archivo vacío")); return; }
+    const file = new File([data], item.name, { type: item.format === "CSV" ? "text/csv" : "application/json" });
+    setSavedDatasetId(item.id);
+    await importFile(file, false);
+    setCloudMessage("✓ Dataset recuperado desde tu cuenta.");
+  }
+
+  async function deleteSavedDataset(item: SavedDataset) {
+    if (!supabase) return;
+    const { error: rowError } = await supabase.from("neuralforge_datasets").delete().eq("id", item.id);
+    if (rowError) { setCloudMessage("No se pudo eliminar: " + rowError.message); return; }
+    const { error: fileError } = await supabase.storage.from("user-datasets").remove([item.storage_path]);
+    if (fileError) setCloudMessage("Registro eliminado; el archivo requiere limpieza: " + fileError.message);
+    else setCloudMessage("Dataset eliminado de tu cuenta.");
+    if (savedDatasetId === item.id) setSavedDatasetId("");
+    await refreshSavedDatasets();
+  }
+
+  async function importFile(file?: File, saveToCloud = true) {
     if (!file) return;
     setError(""); setDataset(null); setFeatures([]); setTarget("");
     if (!/\.(csv|json)$/i.test(file.name)) { setError("Formato no compatible. Selecciona un archivo .csv o .json."); return; }
@@ -98,7 +169,10 @@ export default function DatasetsPage() {
       const rows = isCsv ? parseCsv(source) : parseJson(source);
       if (!rows.length) throw new Error("No se encontraron filas de datos.");
       const headers = [...new Set(rows.flatMap(row => Object.keys(row)))];
-      setDataset({ name: file.name, format: isCsv ? "CSV" : "JSON", columns: headers, rows, bytes: file.size });
+      const imported: Dataset = { name: file.name, format: isCsv ? "CSV" : "JSON", columns: headers, rows, bytes: file.size, file };
+      setDataset(imported);
+      setSavedDatasetId("");
+      if (saveToCloud) await saveDatasetToCloud(imported);
       const types = headers.map(name => ({ name, type: inferType(rows.map(row => row[name] ?? "")) }));
       const numeric = types.filter(column => column.type === "Numérico").map(column => column.name);
       setFeatures(numeric);
@@ -210,6 +284,15 @@ export default function DatasetsPage() {
         <article className="metric-card"><FileJson/><span>Columnas</span><strong>{dataset?.columns.length ?? "—"}</strong><small>Características detectadas</small></article>
         <article className="metric-card"><CheckCircle2/><span>Formato</span><strong>{dataset?.format ?? "—"}</strong><small>CSV o JSON</small></article>
       </div>
+      {user && <div className="route-panel" style={{ marginBottom: 18 }}>
+        <div className="list-heading"><h2><FolderOpen size={16}/> Mis datasets guardados</h2><span>{savedDatasets.length} en tu cuenta</span></div>
+        {loadingSaved ? <p style={{padding:16,color:"#9693a8"}}>Cargando tus datasets…</p> : savedDatasets.length === 0 ? <p style={{padding:16,color:"#9693a8",fontSize:12}}>Todavía no has guardado datasets en tu cuenta.</p> : savedDatasets.map(item => <div className="resource-row" key={item.id}>
+          <Database size={17}/><div><b>{item.name}</b><small>{item.row_count.toLocaleString("es-ES")} filas · {item.columns.length} columnas · {item.format} · {new Date(item.created_at).toLocaleDateString("es-ES")}</small></div>
+          <button onClick={() => openSavedDataset(item)} style={{color:"#c4b5fd"}}>Abrir</button>
+          <button onClick={() => deleteSavedDataset(item)} aria-label={"Eliminar "+item.name} style={{color:"#f59aa9"}}><Trash2 size={15}/></button>
+        </div>)}
+      </div>}
+      {cloudMessage && <p role="status" style={{color:"#c4b5fd",fontSize:11,margin:"0 0 14px"}}>{cloudMessage}</p>}
       <div className="route-panel" style={{ marginBottom: 18 }}>
         <div className="list-heading"><h2><Upload size={16}/> Importar datos</h2><span>Máximo 10 MB · 50.000 filas</span></div>
         <input ref={inputRef} type="file" accept=".csv,.json,application/json,text/csv" style={{ display: "none" }} onChange={event => importFile(event.target.files?.[0])}/>
@@ -224,7 +307,10 @@ export default function DatasetsPage() {
       </div>
       {dataset && <>
         <div className="route-panel" style={{ marginBottom: 18 }}>
-          <div className="list-heading"><h2><Database size={16}/> {dataset.name}</h2><button onClick={() => { setDataset(null); setFeatures([]); setTarget(""); }} style={{ display: "flex", alignItems: "center", gap: 6 }}><X size={14}/> Quitar</button></div>
+          <div className="list-heading"><h2><Database size={16}/> {dataset.name}</h2><div style={{display:"flex",gap:12,alignItems:"center"}}>
+            {!savedDatasetId && user && <button onClick={() => saveDatasetToCloud(dataset)} disabled={savingCloud} style={{display:"flex",alignItems:"center",gap:6,color:"#c4b5fd"}}><CloudUpload size={14}/>{savingCloud ? "Guardando…" : "Guardar en mi cuenta"}</button>}
+            <button onClick={() => { setDataset(null); setFeatures([]); setTarget(""); setSavedDatasetId(""); }} style={{ display: "flex", alignItems: "center", gap: 6 }}><X size={14}/> Quitar</button>
+          </div></div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 18, padding: "0 16px 16px", color: "#a4a2b5", fontSize: 11 }}>
             <span>{dataset.rows.length.toLocaleString("es-ES")} filas</span><span>{dataset.columns.length} columnas</span><span>{(dataset.bytes / 1024).toFixed(1)} KB</span><span style={{ color: "#6edbb4" }}>✓ Importado correctamente</span>
           </div>
@@ -297,7 +383,7 @@ export default function DatasetsPage() {
           </>}
         </div>
       </>}
-      <p style={{ color: "#77768b", fontSize: 11, marginTop: 16 }}>La preparación se realiza en tu navegador. Al enviar al entrenamiento, solo se mandan las filas de entrenamiento al motor PyTorch; validación y prueba quedan fuera de esta primera versión.</p>
+      <p style={{ color: "#77768b", fontSize: 11, marginTop: 16 }}>Los archivos originales se guardan en un espacio privado de Supabase Storage vinculado a tu cuenta. La preparación se realiza en el navegador; al entrenar, se envían las filas de entrenamiento al motor PyTorch.</p>
     </section>
   );
 }
