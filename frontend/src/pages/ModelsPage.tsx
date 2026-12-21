@@ -1,0 +1,3 @@
+import { BrainCircuit, Plus } from "lucide-react";
+const items=[["CNN-MNIST","Clasificación · 12 MB"],["ResNet-50","Visión · 98 MB"],["GPT-2 (small)","Generación de texto · 536 MB"]];
+export default function ModelsPage(){return <section className="route-page"><div className="page-kicker">NEURALFORGE / REGISTRY</div><h1>Modelos</h1><p className="page-lead">Biblioteca central de arquitecturas y modelos entrenados.</p><div className="route-panel"><div className="list-heading"><h2>Modelos disponibles</h2><button>＋ Importar modelo</button></div>{items.map(([name,desc])=><div className="resource-row" key={name}><BrainCircuit/><div><b>{name}</b><small>{desc}</small></div><span>Disponible</span></div>)}</div></section>}
