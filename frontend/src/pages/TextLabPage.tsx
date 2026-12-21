@@ -42,7 +42,7 @@ export default function TextLabPage() {
   }, [job?.id, job?.status]);
 
   async function start() {
-    if (text.trim().length < 200) { setMessage("Necesitas al menos 200 caracteres para entrenar."); return; }
+    if (text.trim().length < blockSize * 5 + 10) { setMessage(`Para un contexto de ${blockSize}, añade al menos ${blockSize * 5 + 10} caracteres para separar entrenamiento y validación.`); return; }
     setBusy(true); setGenerated(""); setMessage("Preparando el Transformer desde cero…");
     try {
       const response = await fetch(`${API}/api/text/train`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, text, epochs, block_size: blockSize, embedding_size: embeddingSize, attention_heads: heads, layers, learning_rate: learningRate }) });
