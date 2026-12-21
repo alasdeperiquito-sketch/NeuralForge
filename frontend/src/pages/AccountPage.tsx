@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { CheckCircle2, Github, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthContext";
 
@@ -26,7 +26,7 @@ export default function AccountPage() {
     setBusy(false);
   }
 
-  async function signInWithProvider(provider: "google" | "discord") {
+  async function signInWithProvider(provider: "google" | "discord" | "github") {
     if (!supabase) { setError("Falta configurar la conexión de Supabase en el despliegue."); return; }
     setBusy(true); setError(""); setMessage("");
     const { error } = await supabase.auth.signInWithOAuth({
@@ -78,6 +78,7 @@ export default function AccountPage() {
             </svg>
             {busy ? "Conectando…" : "Continuar con Discord"}
           </button>
+          <button type="button" onClick={()=>signInWithProvider("github")} disabled={busy} aria-label="Continuar con GitHub" style={{width:"100%",minHeight:46,padding:"11px 16px",borderRadius:8,border:"1px solid #34343d",background:"#17171d",color:"#fff",fontWeight:600,fontSize:13,cursor:busy?"wait":"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:12,opacity:busy?0.7:1}}><Github size={20}/>{busy ? "Conectando…" : "Continuar con GitHub"}</button>
         </div>
         <div style={{display:"flex",alignItems:"center",gap:12,color:"#77768b",fontSize:11,marginBottom:14}}><span style={{height:1,background:"#343247",flex:1}}/> O con correo electrónico <span style={{height:1,background:"#343247",flex:1}}/></div>
         <form onSubmit={submit} style={{display:"grid",gap:14}}>
