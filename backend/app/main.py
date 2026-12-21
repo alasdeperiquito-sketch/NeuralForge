@@ -229,7 +229,9 @@ async def engine_status():
         "torch_version": torch.__version__,
         "device": "CPU",
         "persistence": bool(os.getenv("DATABASE_URL")),
-        "available_models": ["mlp-circles", "mlp-custom"],
+        "available_models": ["mlp-circles", "mlp-custom", "text-transformer"],
+        "runtime": "stateless-pytorch",
+        "model_loading": "on-demand",
         "limits": {"max_epochs": 50, "dataset": "synthetic-circles"},
     }
 
