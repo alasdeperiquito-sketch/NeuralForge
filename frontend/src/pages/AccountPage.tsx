@@ -18,7 +18,7 @@ export default function AccountPage() {
     if (!supabase) { setError("Falta configurar la conexión de Supabase en el despliegue."); return; }
     setBusy(true); setError(""); setMessage("");
     const result = mode === "signup"
-      ? await supabase.auth.signUp({ email: email.trim(), password })
+      ? await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: `${window.location.origin}/account` } })
       : await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (result.error) setError(result.error.message);
     else if (mode === "signup" && !result.data.session) setMessage("Cuenta creada. Revisa tu correo para confirmar la dirección antes de iniciar sesión.");
