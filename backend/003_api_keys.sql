@@ -6,6 +6,7 @@ create table if not exists public.neuralforge_api_keys (
   name text not null check (char_length(btrim(name)) between 1 and 60),
   key_prefix text not null,
   key_hash text not null unique,
+  constraint neuralforge_api_keys_user_id_fkey foreign key (user_id) references auth.users(id) on delete cascade,
   created_at timestamptz not null default now(),
   last_used_at timestamptz,
   revoked_at timestamptz
