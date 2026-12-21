@@ -177,7 +177,7 @@ def claim_job():
     with db_connection() as connection, connection.cursor() as cursor:
         cursor.execute(
             """select id from public.neuralforge_training_jobs
-               where status='queued' order by created_at limit 1
+               where status='queued' and trainer_type='mlp' order by created_at limit 1
                for update skip locked"""
         )
         selected = cursor.fetchone()
