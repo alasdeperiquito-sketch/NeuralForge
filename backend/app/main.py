@@ -14,6 +14,7 @@ from .auth import require_user, verify_access_token
 from .custom_training import build_network, router as custom_training_router, start_training_worker
 from .text_training import router as text_training_router, start_text_worker
 from .api_access import router as api_access_router
+from .runtime import TORCH_TRAINING_LOCK
 
 torch.set_num_threads(1)
 
@@ -118,7 +119,7 @@ def save_model(model_id: str, model: torch.nn.Module, epochs: int, loss: float, 
             )
 
 
-def train_demo(job_id: str, model_id: str, epochs: int, user_id: str) -> None:
+def _train_demo_unlocked(job_id: str, model_id: str, epochs: int, user_id: str) -> None:
     try:
         generator = torch.Generator().manual_seed(42)
         features = torch.rand((1200, 2), generator=generator) * 2 - 1
@@ -165,6 +166,12 @@ def train_demo(job_id: str, model_id: str, epochs: int, user_id: str) -> None:
             jobs[job_id]["status"] = "failed"
             jobs[job_id]["error"] = str(exc)[:300]
             jobs[job_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
+
+
+def train_demo(job_id: str, model_id: str, epochs: int, user_id: str) -> None:
+    # Share the same PyTorch training slot as the custom and text workers.
+    with TORCH_TRAINING_LOCK:
+        _train_demo_unlocked(job_id, model_id, epochs, user_id)
 
 
 @app.get("/api/session/guest")
