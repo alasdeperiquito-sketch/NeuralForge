@@ -10,6 +10,7 @@ import torch
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from .custom_training import build_network, router as custom_training_router
 
 torch.set_num_threads(1)
 
@@ -37,6 +38,7 @@ app.add_middleware(
 
 jobs: dict[str, dict[str, Any]] = {}
 jobs_lock = threading.Lock()
+app.include_router(custom_training_router)
 
 
 class TrainingRequest(BaseModel):
@@ -177,7 +179,7 @@ async def engine_status():
         "torch_version": torch.__version__,
         "device": "CPU",
         "persistence": bool(os.getenv("DATABASE_URL")),
-        "available_models": ["mlp-circles"],
+        "available_models": ["mlp-circles", "mlp-custom"],
         "limits": {"max_epochs": 50, "dataset": "synthetic-circles"},
     }
 
@@ -277,31 +279,54 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest):
     with database_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
-                "select model_type, weights from public.neuralforge_models where id = %s",
+                "select model_type, weights, architecture from public.neuralforge_models where id = %s",
                 (model_id,),
             )
             row = cursor.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Modelo no encontrado.")
-    if row[0] != "mlp-circles":
-        raise HTTPException(status_code=400, detail="Esta arquitectura todavía no tiene soporte de predicción.")
 
-    model = build_mlp()
     try:
+        if row[0] == "mlp-custom":
+            architecture = row[2]
+            task = architecture.get("task", "classification")
+            model, _ = build_network(
+                architecture.get("hidden_layers", [16, 16]),
+                architecture.get("activation", "relu"),
+                task,
+            )
+        elif row[0] == "mlp-circles":
+            architecture = {"task": "classification", "class_labels": ["Dentro", "Fuera"]}
+            model = build_mlp()
+            task = "classification"
+        else:
+            raise HTTPException(status_code=400, detail="Esta arquitectura todavía no tiene soporte de predicción.")
+
         state = torch.load(io.BytesIO(bytes(row[1])), map_location="cpu", weights_only=True)
         model.load_state_dict(state)
         model.eval()
         with torch.no_grad():
             values = torch.tensor([[payload.x, payload.y]], dtype=torch.float32)
-            probabilities = torch.softmax(model(values), dim=1)[0].tolist()
+            output = model(values)
+            if task == "regression":
+                return {
+                    "model_id": str(model_id),
+                    "input": {"x": payload.x, "y": payload.y},
+                    "task": "regression",
+                    "predicted_value": round(float(output[0, 0]), 6),
+                }
+            probabilities = torch.softmax(output, dim=1)[0].tolist()
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail="No se pudo cargar el modelo guardado.") from exc
 
+    labels = architecture.get("class_labels", ["Clase 0", "Clase 1"])
     predicted_index = int(max(range(len(probabilities)), key=lambda index: probabilities[index]))
-    labels = ["Dentro", "Fuera"]
     return {
         "model_id": str(model_id),
         "input": {"x": payload.x, "y": payload.y},
+        "task": "classification",
         "predicted_class": labels[predicted_index],
         "predicted_index": predicted_index,
         "probabilities": [
