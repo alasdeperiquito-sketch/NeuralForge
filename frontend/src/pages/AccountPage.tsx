@@ -56,7 +56,7 @@ export default function AccountPage() {
         <div className="resource-row"><ShieldCheck/><div><b>Almacenamiento privado</b><small>Tus archivos se guardan en una carpeta asociada a tu usuario.</small></div><CheckCircle2 color="#6edbb4"/></div>
         <button className="primary-action" onClick={signOut} style={{marginTop:18,display:"inline-flex",alignItems:"center",gap:8}}><LogOut size={15}/> Cerrar sesión</button>
         <p style={{fontSize:11,color:"#9693a8",marginTop:16}}>Tus datasets guardados seguirán en tu cuenta cuando vuelvas a entrar.</p>
-        <Link to="/datasets" style={{color:"#c4b5fd",display:"inline-block",marginTop:8}}>Ir a Dataset Studio →</Link>
+        <Link to="/projects" style={{color:"#c4b5fd",display:"inline-block",marginTop:8}}>Abrir Mi espacio de trabajo →</Link>
       </> : <>
         <div style={{display:"flex",gap:8,marginBottom:20}}>
           <button onClick={()=>{setMode("signin");setMessage("");setError("");}} style={{padding:"9px 14px",borderRadius:7,background:mode==="signin"?"#33254d":"#151520",color:"#e8defc"}}>Iniciar sesión</button>
