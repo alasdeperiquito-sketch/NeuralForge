@@ -11,7 +11,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from .custom_training import build_network, router as custom_training_router, start_training_worker
-from .text_training import router as text_training_router
+from .text_training import router as text_training_router, start_text_worker
 
 torch.set_num_threads(1)
 
@@ -46,6 +46,7 @@ app.include_router(text_training_router)
 @app.on_event('startup')
 def boot_training_worker():
     start_training_worker()
+    start_text_worker()
 
 
 class TrainingRequest(BaseModel):
