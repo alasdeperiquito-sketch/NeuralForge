@@ -1,14 +1,19 @@
-import { useEffect, useState } from "react";
-import { FolderKanban, Plus, Pencil, Trash2, RefreshCw, Database, BrainCircuit } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Activity, ArrowUpRight, BrainCircuit, CheckCircle2, Clock3, Cloud, Database, FolderKanban, FolderPlus, HardDrive, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserRound, Workflow } from "lucide-react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthContext";
 
 type Project = { id: string; name: string; description: string; created_at: string; updated_at: string };
+type SavedDataset = { id: string; name: string; format: string; size_bytes: number; row_count: number; created_at: string };
+
+const dateLabel = (value: string) => new Date(value).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
+const sizeLabel = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 export default function ProjectsPage() {
   const { user, loading: authLoading } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [datasets, setDatasets] = useState<SavedDataset[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -17,17 +22,21 @@ export default function ProjectsPage() {
   const [description, setDescription] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
 
-  async function loadProjects() {
-    if (!supabase || !user) { setProjects([]); setLoading(false); return; }
+  const refreshWorkspace = useCallback(async () => {
+    if (!supabase || !user) { setProjects([]); setDatasets([]); setLoading(false); return; }
     setLoading(true); setError("");
-    const { data, error } = await supabase.from("neuralforge_projects")
-      .select("id,name,description,created_at,updated_at").order("updated_at", { ascending: false });
-    if (error) setError(error.message);
-    else setProjects((data ?? []) as Project[]);
+    const [projectResult, datasetResult] = await Promise.all([
+      supabase.from("neuralforge_projects").select("id,name,description,created_at,updated_at").order("updated_at", { ascending: false }),
+      supabase.from("neuralforge_datasets").select("id,name,format,size_bytes,row_count,created_at").order("created_at", { ascending: false }).limit(6)
+    ]);
+    if (projectResult.error) setError("Proyectos: " + projectResult.error.message);
+    else setProjects((projectResult.data ?? []) as Project[]);
+    if (datasetResult.error) setError(current => [current, "Datasets: " + datasetResult.error.message].filter(Boolean).join(" · "));
+    else setDatasets((datasetResult.data ?? []) as SavedDataset[]);
     setLoading(false);
-  }
+  }, [user?.id]);
 
-  useEffect(() => { void loadProjects(); }, [user?.id]);
+  useEffect(() => { void refreshWorkspace(); }, [refreshWorkspace]);
 
   function resetForm() { setName(""); setDescription(""); setEditing(null); }
 
@@ -41,7 +50,7 @@ export default function ProjectsPage() {
       ? await supabase.from("neuralforge_projects").update({ name: cleanName, description: description.trim(), updated_at: new Date().toISOString() }).eq("id", editing)
       : await supabase.from("neuralforge_projects").insert({ user_id: user.id, name: cleanName, description: description.trim() });
     if (result.error) setError(result.error.message);
-    else { setMessage(editing ? "Proyecto actualizado." : "Proyecto creado en tu espacio privado."); resetForm(); await loadProjects(); }
+    else { setMessage(editing ? "Proyecto actualizado." : "Proyecto creado en tu espacio privado."); resetForm(); await refreshWorkspace(); }
     setBusy(false);
   }
 
@@ -51,7 +60,7 @@ export default function ProjectsPage() {
     setBusy(true); setError(""); setMessage("");
     const { error } = await supabase.from("neuralforge_projects").delete().eq("id", project.id);
     if (error) setError(error.message);
-    else { setMessage("Proyecto eliminado."); if (editing === project.id) resetForm(); await loadProjects(); }
+    else { setMessage("Proyecto eliminado."); if (editing === project.id) resetForm(); await refreshWorkspace(); }
     setBusy(false);
   }
 
@@ -61,33 +70,71 @@ export default function ProjectsPage() {
   }
 
   if (authLoading) return <section className="route-page"><p>Cargando cuenta…</p></section>;
-  if (!user) return <section className="route-page"><div className="page-kicker">NEURALFORGE / PROJECTS</div><h1>Mis proyectos</h1><p className="page-lead">Inicia sesión para crear un espacio privado.</p><Link to="/account" className="primary-action">Iniciar sesión</Link></section>;
+  if (!user) return <section className="route-page"><div className="page-kicker">NEURALFORGE / WORKSPACE</div><h1>Mi espacio de trabajo</h1><p className="page-lead">Inicia sesión para acceder a tus proyectos y archivos sincronizados.</p><Link to="/account" className="primary-action">Iniciar sesión <ArrowUpRight size={14}/></Link></section>;
+
+  const provider = String(user.app_metadata?.provider ?? "email");
+  const providerLabel = provider === "google" ? "Google" : provider === "discord" ? "Discord" : "Correo electrónico";
 
   return <section className="route-page">
-    <div className="page-kicker">NEURALFORGE / WORKSPACE / PROJECTS</div>
-    <div className="models-page-heading"><div><h1>Mis proyectos</h1><p className="page-lead">Organiza tus trabajos de IA en espacios privados asociados a tu cuenta.</p></div><button className="models-refresh" onClick={loadProjects} disabled={loading}><RefreshCw size={14}/> Actualizar</button></div>
-    <div className="metric-grid">
-      <article className="metric-card"><FolderKanban/><span>Proyectos</span><strong>{projects.length}</strong><small>En tu espacio privado</small></article>
-      <article className="metric-card"><Database/><span>Dataset Studio</span><strong>Conectado</strong><small>Los datasets se organizarán por proyecto en el siguiente paso</small></article>
-      <article className="metric-card"><BrainCircuit/><span>Model Registry</span><strong>Próxima integración</strong><small>Vinculación segura de modelos por usuario</small></article>
+    <div className="page-kicker">NEURALFORGE / PERSONAL WORKSPACE</div>
+    <div className="models-page-heading">
+      <div><h1>Mi espacio de trabajo</h1><p className="page-lead">Tu centro de control: proyectos, datasets y accesos a tus herramientas de IA.</p></div>
+      <button className="models-refresh" onClick={() => void refreshWorkspace()} disabled={loading}><RefreshCw size={14}/> {loading ? "Actualizando…" : "Actualizar"}</button>
     </div>
+
+    <div className="route-panel" style={{padding:18,marginBottom:18,display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
+      <span className="nf-avatar" style={{width:48,height:48,fontSize:18,display:"grid",placeItems:"center"}}><UserRound size={22}/></span>
+      <div style={{flex:1,minWidth:190}}>
+        <b style={{color:"#eee",fontSize:13}}>{user.email ?? "Cuenta NeuralForge"}</b>
+        <div style={{fontSize:10,color:"#9291a6",marginTop:5}}>Sesión iniciada con {providerLabel} · Miembro desde {user.created_at ? dateLabel(user.created_at) : "—"}</div>
+      </div>
+      <span style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:10,color:"#75ddb6",background:"#142b27",padding:"7px 10px",borderRadius:20}}><ShieldCheck size={13}/> Cuenta conectada</span>
+    </div>
+
+    <div className="metric-grid">
+      <article className="metric-card"><FolderKanban/><span>Mis proyectos</span><strong>{loading ? "—" : projects.length}</strong><small>Privados y asociados a tu cuenta</small></article>
+      <article className="metric-card"><Database/><span>Datasets en la nube</span><strong>{loading ? "—" : datasets.length}</strong><small>{datasets.length === 6 ? "Mostrando los 6 más recientes" : "Archivos guardados en Supabase"}</small></article>
+      <article className="metric-card"><Cloud/><span>Sincronización</span><strong style={{fontSize:18}}>Supabase</strong><small>Proyectos y datasets protegidos por RLS</small></article>
+    </div>
+
+    <div className="quick-links">
+      <Link to="/datasets"><Database size={15}/> Dataset Studio <ArrowUpRight size={13}/></Link>
+      <Link to="/models"><BrainCircuit size={15}/> Biblioteca de modelos <ArrowUpRight size={13}/></Link>
+      <Link to="/training-manager"><Activity size={15}/> Training Manager <ArrowUpRight size={13}/></Link>
+      <Link to="/nodes"><Workflow size={15}/> Editor de nodos <ArrowUpRight size={13}/></Link>
+    </div>
+
+    {error && <p role="alert" style={{color:"#ff9eae",fontSize:12}}>{error}</p>}
+    {message && <p role="status" style={{color:"#9de5c7",fontSize:12}}>{message}</p>}
+
     <div className="route-panel" style={{padding:20,marginBottom:18}}>
-      <div className="training-panel-heading"><div><h2>{editing ? "Editar proyecto" : "Crear proyecto"}</h2><p>Nombre y descripción para identificar tu trabajo.</p></div></div>
+      <div className="training-panel-heading"><div><h2>{editing ? "Editar proyecto" : "Crear proyecto"}</h2><p>Organiza datasets y experimentos en espacios de trabajo independientes.</p></div></div>
       <form onSubmit={saveProject} style={{display:"grid",gap:12,maxWidth:650}}>
         <label>Nombre del proyecto<input value={name} onChange={e=>setName(e.target.value)} maxLength={80} required placeholder="Ej. Clasificador de imágenes" style={{display:"block",width:"100%",marginTop:6,padding:11,borderRadius:7,border:"1px solid #343247",background:"#0b0b13",color:"#eee"}}/></label>
         <label>Descripción<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={500} rows={3} placeholder="¿Qué quieres construir?" style={{display:"block",width:"100%",marginTop:6,padding:11,borderRadius:7,border:"1px solid #343247",background:"#0b0b13",color:"#eee",resize:"vertical"}}/></label>
         <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="primary-action" disabled={busy}>{busy ? "Guardando…" : editing ? "Guardar cambios" : <><Plus size={15}/> Crear proyecto</>}</button>{editing && <button type="button" className="models-refresh" onClick={resetForm}>Cancelar</button>}</div>
       </form>
     </div>
-    {error && <p role="alert" style={{color:"#ff9eae"}}>{error}</p>}
-    {message && <p role="status" style={{color:"#9de5c7"}}>{message}</p>}
+
     <div className="route-panel">
-      <div className="list-heading"><h2>Tu espacio de trabajo</h2><span>{projects.length} proyectos</span></div>
-      {loading ? <div className="models-empty">Cargando proyectos…</div> : projects.length === 0 ? <div className="models-empty"><FolderKanban size={34}/><h3>Tu espacio empieza aquí</h3><p>Crea tu primer proyecto para organizar datasets, modelos y experimentos.</p></div> : projects.map(project=><div className="resource-row" key={project.id} style={{gap:12}}>
-        <FolderKanban size={20}/><div style={{flex:1,minWidth:0}}><b>{project.name}</b><small>{project.description || "Sin descripción"} · Creado {new Date(project.created_at).toLocaleDateString()}</small></div>
+      <div className="list-heading"><h2>Proyectos recientes</h2><span>{projects.length} en total</span></div>
+      {loading ? <div className="models-empty">Cargando tus proyectos…</div> : projects.length === 0 ? <div className="models-empty"><FolderKanban size={34}/><h3>Tu espacio empieza aquí</h3><p>Crea tu primer proyecto para organizar datasets, modelos y experimentos.</p></div> : projects.map(project=><div className="resource-row" key={project.id} style={{gap:12}}>
+        <FolderKanban size={20}/><div style={{flex:1,minWidth:0}}><b>{project.name}</b><small>{project.description || "Sin descripción"} · Actualizado {dateLabel(project.updated_at)}</small></div>
         <button className="models-refresh" onClick={()=>beginEdit(project)} disabled={busy} title="Editar"><Pencil size={14}/></button>
         <button className="models-refresh" onClick={()=>void removeProject(project)} disabled={busy} title="Eliminar"><Trash2 size={14}/></button>
       </div>)}
+    </div>
+
+    <div className="route-panel">
+      <div className="list-heading"><h2>Datasets recientes</h2><Link to="/datasets">Abrir Dataset Studio <ArrowUpRight size={13}/></Link></div>
+      {loading ? <div className="models-empty">Cargando datasets…</div> : datasets.length === 0 ? <div className="models-empty"><HardDrive size={30}/><h3>Aún no hay datasets en la nube</h3><p>Importa un CSV o JSON desde Dataset Studio para guardarlo en tu cuenta.</p><Link to="/datasets">Importar dataset <ArrowUpRight size={13}/></Link></div> : datasets.map(item=><div className="resource-row" key={item.id}>
+        <Database size={18}/><div><b>{item.name}</b><small>{item.format} · {item.row_count.toLocaleString()} filas · {sizeLabel(item.size_bytes)} · {dateLabel(item.created_at)}</small></div><CheckCircle2 size={15} color="#6edbb4"/>
+      </div>)}
+    </div>
+
+    <div className="route-panel" style={{borderColor:"#3a3150"}}>
+      <div style={{display:"flex",alignItems:"center",gap:9,color:"#c4b5fd"}}><Clock3 size={17}/><b style={{fontSize:12}}>Siguiente integración de la nube</b></div>
+      <p style={{marginBottom:0}}>Los proyectos y datasets ya se consultan con las políticas privadas de tu cuenta. La asociación segura de modelos y trabajos de entrenamiento necesita adaptar también el motor backend para identificar al usuario que los creó; por eso todavía no mezclamos esas estadísticas con las de tu espacio personal.</p>
     </div>
   </section>;
 }
