@@ -2,13 +2,14 @@ import json
 import os
 import urllib.error
 import urllib.request
+import uuid
 
-from fastapi import Header, HTTPException
+from fastapi import Cookie, Header, HTTPException
 
 
-def require_user(authorization: str | None = Header(default=None)) -> str:
+def verify_access_token(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Inicia sesión para acceder a tus datos.")
+        raise HTTPException(status_code=401, detail="Inicia sesión para acceder a tu cuenta.")
     token = authorization[7:].strip()
     url = os.getenv("SUPABASE_URL", "").rstrip("/")
     key = os.getenv("SUPABASE_ANON_KEY", "")
@@ -25,6 +26,18 @@ def require_user(authorization: str | None = Header(default=None)) -> str:
         user_id = user.get("id")
         if not user_id:
             raise ValueError("Missing user id")
-        return user_id
+        return str(uuid.UUID(user_id))
     except (urllib.error.HTTPError, urllib.error.URLError, ValueError, TimeoutError):
         raise HTTPException(status_code=401, detail="La sesión no es válida o ha caducado.")
+
+
+def require_user(
+    authorization: str | None = Header(default=None),
+    nf_guest: str | None = Cookie(default=None),
+) -> str:
+    if authorization:
+        return verify_access_token(authorization)
+    try:
+        return str(uuid.UUID(nf_guest or ""))
+    except ValueError:
+        raise HTTPException(status_code=401, detail="No se encontró la sesión de invitado. Recarga la página.")
