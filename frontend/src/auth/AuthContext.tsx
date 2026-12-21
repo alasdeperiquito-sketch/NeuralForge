@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
-import { API_URL } from "../lib/api";
+import { API_URL, ensureGuestSession } from "../lib/api";
 
 type AuthValue = { user: User | null; loading: boolean };
 const AuthContext = createContext<AuthValue>({ user: null, loading: true });
@@ -18,9 +18,9 @@ async function syncGuestToAccount(accessToken: string) {
   }
 }
 
-async function startGuestSession() {
+async function startGuestSession(force = false) {
   try {
-    await fetch(`${API_URL}/api/session/guest`, { credentials: "include" });
+    await ensureGuestSession(force);
   } catch (error) {
     console.error("No se pudo iniciar la sesión de invitado.", error);
   }
@@ -32,14 +32,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabase) {
-      startGuestSession().finally(() => setLoading(false));
+      startGuestSession(true).finally(() => setLoading(false));
       return;
     }
     let alive = true;
     let subscription: { unsubscribe: () => void } | undefined;
 
     async function initialize() {
-      await startGuestSession();
+      await startGuestSession(true);
       const { data } = await supabase!.auth.getSession();
       if (!alive) return;
       setUser(data.session?.user ?? null);
@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (event === "SIGNED_IN" && session?.access_token) {
           void syncGuestToAccount(session.access_token);
         } else if (event === "SIGNED_OUT") {
-          void startGuestSession();
+          void startGuestSession(true);
         }
       });
       subscription = auth.data.subscription;
