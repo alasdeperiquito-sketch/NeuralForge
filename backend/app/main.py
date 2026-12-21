@@ -15,8 +15,8 @@ from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, Header, HTTPExcep
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from .auth import require_user, verify_access_token
-from .custom_training import build_network, router as custom_training_router, start_training_worker
-from .text_training import router as text_training_router, start_text_worker
+from .custom_training import build_network, router as custom_training_router
+from .text_training import router as text_training_router
 from .api_access import router as api_access_router
 from .runtime import TORCH_TRAINING_LOCK
 
@@ -50,12 +50,6 @@ jobs_lock = threading.Lock()
 app.include_router(custom_training_router)
 app.include_router(text_training_router)
 app.include_router(api_access_router)
-
-
-@app.on_event('startup')
-def boot_training_worker():
-    start_training_worker()
-    start_text_worker()
 
 
 class TrainingRequest(BaseModel):
