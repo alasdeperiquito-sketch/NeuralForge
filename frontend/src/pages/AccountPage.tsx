@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Github, LogOut, Save, ShieldCheck, UserRound } from "lucide-react";
+import { CheckCircle2, Github, KeyRound, LogOut, Save, ShieldCheck, UserRound, MonitorSmartphone } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthContext";
 
@@ -24,12 +24,25 @@ export default function AccountPage() {
   const [error, setError] = useState("");
   const [profile, setProfile] = useState<Profile>(emptyProfile);
   const [savedProfile, setSavedProfile] = useState<Profile>(emptyProfile);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [showGlobalSignOut, setShowGlobalSignOut] = useState(false);
 
   const provider = useMemo(() => {
     const value = user?.app_metadata?.provider;
     return typeof value === "string" ? value : "email";
   }, [user]);
   const initials = (profile.display_name.trim() || user?.email || "NF").slice(0, 2).toUpperCase();
+
+  useEffect(() => {
+    if (!supabase) return;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   useEffect(() => {
     if (!user || !supabase) return;
@@ -102,9 +115,60 @@ export default function AccountPage() {
 
   async function signOut() {
     if (!supabase) return;
-    const { error } = await supabase.auth.signOut();
+    setBusy(true); setError(""); setMessage("");
+    const { error } = await supabase.auth.signOut({ scope: "local" });
     if (error) setError(error.message);
-    else setMessage("Has cerrado sesión.");
+    else setMessage("Has cerrado esta sesión.");
+    setBusy(false);
+  }
+
+  async function changePassword(event: React.FormEvent) {
+    event.preventDefault();
+    if (!supabase || !user?.email) return;
+    setError(""); setMessage("");
+    if (newPassword.length < 10) { setError("La nueva contraseña debe tener al menos 10 caracteres."); return; }
+    if (newPassword !== confirmPassword) { setError("Las contraseñas nuevas no coinciden."); return; }
+    setBusy(true);
+    const verification = await supabase.auth.signInWithPassword({ email: user.email, password: currentPassword });
+    if (verification.error) {
+      setError("La contraseña actual no es correcta. Si accedes con un proveedor externo, usa la recuperación por correo.");
+      setBusy(false); return;
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) setError(error.message);
+    else { setMessage("Contraseña actualizada correctamente."); setCurrentPassword(""); setNewPassword(""); setConfirmPassword(""); }
+    setBusy(false);
+  }
+
+  async function sendPasswordReset() {
+    if (!supabase || !user?.email) return;
+    setBusy(true); setError(""); setMessage("");
+    const { error } = await supabase.auth.resetPasswordForEmail(user.email, { redirectTo: window.location.origin + "/account" });
+    if (error) setError(error.message);
+    else setMessage("Si el correo está habilitado para recuperación, recibirás un enlace.");
+    setBusy(false);
+  }
+
+  async function finishPasswordRecovery(event: React.FormEvent) {
+    event.preventDefault();
+    if (!supabase) return;
+    setError(""); setMessage("");
+    if (newPassword.length < 10) { setError("La contraseña debe tener al menos 10 caracteres."); return; }
+    if (newPassword !== confirmPassword) { setError("Las contraseñas no coinciden."); return; }
+    setBusy(true);
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) setError(error.message);
+    else { setRecoveryMode(false); setNewPassword(""); setConfirmPassword(""); setMessage("Contraseña restablecida correctamente."); }
+    setBusy(false);
+  }
+
+  async function signOutEverywhere() {
+    if (!supabase) return;
+    setBusy(true); setError(""); setMessage("");
+    const { error } = await supabase.auth.signOut({ scope: "global" });
+    if (error) setError(error.message);
+    else setMessage("Se han cerrado todas las sesiones. Vuelve a iniciar sesión para continuar.");
+    setShowGlobalSignOut(false); setBusy(false);
   }
 
   return <section className="route-page">
@@ -112,7 +176,14 @@ export default function AccountPage() {
     <h1>Tu cuenta</h1>
     <p className="page-lead">Gestiona tu perfil y accede a tu espacio privado.</p>
     <div className="route-panel" style={{maxWidth:650,padding:24}}>
-      {loading ? <p>Cargando cuenta…</p> : user ? <>
+      {loading ? <p>Cargando cuenta…</p> : recoveryMode ? <>
+        <h2 style={{fontSize:17,color:"#eee"}}>Restablecer contraseña</h2>
+        <form onSubmit={finishPasswordRecovery} style={{display:"grid",gap:14}}>
+          <label style={{color:"#c9c5d6",fontSize:12}}>Nueva contraseña<input required minLength={10} type="password" autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} style={fieldStyle}/></label>
+          <label style={{color:"#c9c5d6",fontSize:12}}>Repetir contraseña<input required minLength={10} type="password" autoComplete="new-password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} style={fieldStyle}/></label>
+          <button className="primary-action" disabled={busy}>{busy?"Actualizando…":"Guardar contraseña nueva"}</button>
+        </form>
+      </> : user ? <>
         <div style={{display:"flex",alignItems:"center",gap:14,marginBottom:22}}>
           {profile.avatar_url ? <img src={profile.avatar_url} alt="Avatar del perfil" style={{width:58,height:58,borderRadius:18,objectFit:"cover",border:"1px solid #49405f"}} onError={e=>{e.currentTarget.style.display="none";}}/> : <span className="nf-avatar" style={{width:58,height:58,fontSize:18,display:"grid",placeItems:"center"}}>{initials}</span>}
           <div style={{minWidth:0}}><b style={{color:"#eee",display:"block",overflowWrap:"anywhere"}}>{profile.display_name || user.email}</b><p style={{margin:"5px 0 0",fontSize:11,color:"#9693a8"}}>Cuenta conectada · {provider}</p><small style={{color:"#77768b"}}>{user.email}</small></div>
@@ -132,6 +203,30 @@ export default function AccountPage() {
           </div>
         </form>
         <div className="resource-row" style={{marginTop:24}}><ShieldCheck/><div><b>Almacenamiento privado</b><small>Tus modelos y datasets siguen asociados a tu cuenta.</small></div><CheckCircle2 color="#6edbb4"/></div>
+        <div style={{borderTop:"1px solid #302b40",marginTop:22,paddingTop:20}}>
+          <div style={{display:"flex",alignItems:"center",gap:9,marginBottom:8}}><KeyRound size={17} color="#c4b5fd"/><h2 style={{fontSize:15,margin:0,color:"#e8defc"}}>Seguridad de la cuenta</h2></div>
+          <p style={{fontSize:11,color:"#9693a8",margin:"0 0 16px"}}>Controla tu contraseña y las sesiones abiertas.</p>
+          {provider === "email" ? <form onSubmit={changePassword} style={{display:"grid",gap:12}}>
+            <label style={{color:"#c9c5d6",fontSize:12}}>Contraseña actual<input required type="password" autoComplete="current-password" value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} style={fieldStyle}/></label>
+            <label style={{color:"#c9c5d6",fontSize:12}}>Nueva contraseña<input required minLength={10} type="password" autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="Al menos 10 caracteres" style={fieldStyle}/></label>
+            <label style={{color:"#c9c5d6",fontSize:12}}>Repetir nueva contraseña<input required minLength={10} type="password" autoComplete="new-password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} style={fieldStyle}/></label>
+            <button className="primary-action" type="submit" disabled={busy || !currentPassword || !newPassword || !confirmPassword}><KeyRound size={15}/> {busy?"Actualizando…":"Cambiar contraseña"}</button>
+          </form> : <div style={{padding:14,border:"1px solid #343247",borderRadius:8,background:"#11101a"}}>
+            <p style={{fontSize:12,color:"#d7d1e6",margin:"0 0 8px"}}>Has iniciado sesión con {provider}. Puedes establecer o recuperar una contraseña mediante un enlace enviado a tu correo.</p>
+            <button type="button" onClick={sendPasswordReset} disabled={busy} style={{color:"#c4b5fd",fontSize:12,textDecoration:"underline"}}>{busy?"Enviando…":"Enviar enlace de recuperación"}</button>
+          </div>}
+          <div style={{display:"flex",alignItems:"center",gap:9,marginTop:20,marginBottom:10}}><MonitorSmartphone size={17} color="#c4b5fd"/><b style={{fontSize:13,color:"#e8defc"}}>Sesiones</b></div>
+          <p style={{fontSize:11,color:"#9693a8",lineHeight:1.6}}>Puedes cerrar esta sesión o cerrar todas las sesiones abiertas en otros dispositivos. Al cerrar todas, también se cerrará esta sesión.</p>
+          <div style={{display:"flex",gap:9,flexWrap:"wrap"}}>
+            <button type="button" onClick={signOut} disabled={busy} style={{padding:"9px 12px",border:"1px solid #383348",borderRadius:7,color:"#c9c5d6",fontSize:12}}>Cerrar esta sesión</button>
+            <button type="button" onClick={()=>setShowGlobalSignOut(true)} disabled={busy} style={{padding:"9px 12px",border:"1px solid #70404b",borderRadius:7,color:"#ffb3c0",fontSize:12}}>Cerrar todas las sesiones</button>
+          </div>
+        </div>
+        {showGlobalSignOut && <div role="dialog" aria-modal="true" aria-labelledby="global-signout-title" style={{marginTop:16,padding:16,border:"1px solid #70404b",borderRadius:9,background:"#21131b"}}>
+          <h3 id="global-signout-title" style={{fontSize:14,color:"#ffe1e6",margin:"0 0 8px"}}>¿Cerrar todas las sesiones?</h3>
+          <p style={{fontSize:12,color:"#c9aeb5",lineHeight:1.6}}>Se cerrará esta sesión y las demás sesiones activas de tu cuenta. Tendrás que volver a iniciar sesión.</p>
+          <div style={{display:"flex",gap:9}}><button type="button" onClick={()=>setShowGlobalSignOut(false)} style={{padding:"9px 12px",borderRadius:7,border:"1px solid #50404a",color:"#ddd"}}>Cancelar</button><button type="button" onClick={signOutEverywhere} disabled={busy} style={{padding:"9px 12px",borderRadius:7,background:"#9f344b",color:"white"}}>{busy?"Cerrando…":"Sí, cerrar todas"}</button></div>
+        </div>}
         <button className="primary-action" onClick={signOut} style={{marginTop:18,display:"inline-flex",alignItems:"center",gap:8}}><LogOut size={15}/> Cerrar sesión</button>
         <p style={{fontSize:11,color:"#9693a8",marginTop:16}}>Correo de la cuenta: {user.email}</p>
         <Link to="/projects" style={{color:"#c4b5fd",display:"inline-block",marginTop:8}}>Abrir Mi espacio de trabajo →</Link>
@@ -153,6 +248,7 @@ export default function AccountPage() {
           <label style={{color:"#c9c5d6",fontSize:12}}>Correo electrónico<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu@correo.com" style={fieldStyle}/></label>
           <label style={{color:"#c9c5d6",fontSize:12}}>Contraseña<input required minLength={8} type="password" autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="Mínimo 8 caracteres" style={fieldStyle}/></label>
           <button className="primary-action" disabled={busy}>{busy ? "Procesando…" : mode==="signup" ? "Crear cuenta" : "Entrar"}</button>
+          {mode==="signin" && <button type="button" onClick={async()=>{if(!supabase || !email.trim()){setError("Escribe tu correo primero.");return;}setBusy(true);setError("");const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:window.location.origin+"/account"});if(error)setError(error.message);else setMessage("Si la cuenta existe, recibirás un enlace de recuperación.");setBusy(false);}} disabled={busy} style={{justifySelf:"start",color:"#c4b5fd",fontSize:12,textDecoration:"underline"}}>¿Has olvidado tu contraseña?</button>}
         </form>
       </>}
       {error && <p role="alert" style={{color:"#ff9eae",fontSize:12,marginTop:14,overflowWrap:"anywhere"}}>{error}</p>}
