@@ -93,6 +93,8 @@ export default function TrainingPage() {
   const [optimizer, setOptimizer] = useState("adam");
   const [epochs, setEpochs] = useState(40);
   const [learningRate, setLearningRate] = useState("0.01");
+  const [inputFeatures, setInputFeatures] = useState(2);
+  const [outputFeatures, setOutputFeatures] = useState(2);
   const [job, setJob] = useState<Job | null>(null);
   const [apiState, setApiState] = useState<"checking" | "online" | "offline">("checking");
   const [busy, setBusy] = useState(false);
@@ -146,7 +148,7 @@ export default function TrainingPage() {
       const response = await fetch(`${API}/api/training/custom-runs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, dataset, hidden_layers: layers, activation, optimizer, epochs, learning_rate: rate }),
+        body: JSON.stringify({ name, dataset, hidden_layers: layers, activation, optimizer, epochs, learning_rate: rate, input_features: inputFeatures, output_features: outputFeatures }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo iniciar el entrenamiento");
@@ -167,7 +169,7 @@ export default function TrainingPage() {
     <section className="route-page training-route">
       <div className="page-kicker">NEURALFORGE / CUSTOM NEURAL NETWORKS</div>
       <h1>Constructor de redes neuronales</h1>
-      <p className="page-lead">Diseña tu propia red densa, entrénala con PyTorch y observa cómo aprende neurona a neurona.</p>
+      <p className="page-lead">Configura entradas, capas ocultas y salidas; entrena con PyTorch y observa cómo aprende neurona a neurona.</p>
 
       <div className="metric-grid">
         <article className="metric-card"><Activity/><span>Estado</span><strong>{statusLabel}</strong><small>{job ? `Época ${job.epoch} de ${job.epochs}` : "Sin ejecuciones"}</small></article>
@@ -188,6 +190,10 @@ export default function TrainingPage() {
             <option value="spiral">Espirales · Patrones complejos</option>
             <option value="regression">Regresión · Predicción de valores</option>
           </select>
+          <div className="builder-two-columns">
+            <div><label htmlFor="input-features">Neuronas de entrada</label><input id="input-features" type="number" min="1" max="16" value={inputFeatures} onChange={event => setInputFeatures(Math.max(1, Math.min(16, Number(event.target.value))))} disabled={!!active}/><small className="builder-hint">1–16 características</small></div>
+            <div><label htmlFor="output-features">{dataset === "regression" ? "Neuronas de salida" : "Clases de salida"}</label><input id="output-features" type="number" min={dataset === "regression" ? 1 : 2} max="10" value={outputFeatures} onChange={event => setOutputFeatures(Math.max(dataset === "regression" ? 1 : 2, Math.min(10, Number(event.target.value))))} disabled={!!active}/><small className="builder-hint">{dataset === "regression" ? "1–10 valores" : "2–10 clases"}</small></div>
+          </div>
           <label htmlFor="hidden-layers">Capas ocultas (neuronas por capa)</label>
           <input id="hidden-layers" value={hiddenLayers} onChange={event => setHiddenLayers(event.target.value)} placeholder="32, 16, 8"/>
           <small className="builder-hint">Ejemplo: 32, 16, 8 crea tres capas ocultas con esas cantidades de neuronas.</small>
