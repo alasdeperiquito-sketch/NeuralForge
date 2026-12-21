@@ -129,6 +129,15 @@ async def train_text(payload: TextTrainRequest):
     return {k: v for k, v in _jobs[job_id].items() if k not in ("model", "stoi", "itos")}
 
 
+@router.get("/jobs")
+async def list_text_jobs():
+    with _lock:
+        return [
+            {k: v for k, v in job.items() if k not in ("model", "stoi", "itos")}
+            for job in sorted(_jobs.values(), key=lambda item: item.get("created_at", ""), reverse=True)
+        ]
+
+
 @router.get("/jobs/{job_id}")
 async def get_text_job(job_id: str):
     with _lock:
