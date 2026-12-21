@@ -149,6 +149,12 @@ def save_custom_model(model_id, name, model, architecture, metrics, user_id):
         )
 
 
+def append_job_log(job_id, level: str, message: str):
+    entry = {"time": datetime.now(timezone.utc).isoformat(), "level": level, "message": message[:500]}
+    with db_connection() as connection, connection.cursor() as cursor:
+        cursor.execute("update public.neuralforge_training_jobs set logs=coalesce(logs, '[]'::jsonb) || %s::jsonb where id=%s", (psycopg.types.json.Jsonb([entry]), job_id))
+
+
 def public_job(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": str(row["id"]), "model_id": str(row["model_id"]), "name": row["name"],
@@ -256,11 +262,14 @@ def run_claimed_job(row):
     start_epoch = 0
     status = current_status(job_id)
     checkpoint = row["checkpoint"] if row else None
+    append_job_log(job_id, "info", "Worker iniciado · dataset cargado · motor PyTorch en CPU")
+    append_job_log(job_id, "info", "Arquitectura de red creada y optimizador preparado")
     if checkpoint:
         saved = torch.load(io.BytesIO(checkpoint), map_location="cpu", weights_only=False)
         model.load_state_dict(saved["model"])
         optimizer.load_state_dict(saved["optimizer"])
         start_epoch = int(saved["epoch"])
+        append_job_log(job_id, "success", f"Checkpoint restaurado · época {start_epoch}")
 
     final_loss, metric = 0.0, 0.0
     for epoch in range(start_epoch, payload["epochs"]):
@@ -289,6 +298,7 @@ def run_claimed_job(row):
             rmse=round(metric, 5) if task == "regression" else None, network=snapshot,
             checkpoint=checkpoint_buffer.getvalue(),
         )
+        append_job_log(job_id, "info", f"Época {epoch + 1} completada · loss {final_loss:.6f} · checkpoint guardado")
 
     architecture = {
         "input_features": input_features, "hidden_layers": payload["hidden_layers"],
@@ -301,7 +311,9 @@ def run_claimed_job(row):
         "accuracy": round(metric, 2) if task == "classification" else None,
         "rmse": round(metric, 5) if task == "regression" else None,
     }
+    append_job_log(job_id, "info", "Guardando pesos, arquitectura y métricas…")
     save_custom_model(row["model_id"], name, model, architecture, metrics, str(row["user_id"]))
+    append_job_log(job_id, "success", "Modelo guardado correctamente en PostgreSQL.")
     update_progress(job_id, status="completed", progress=100, finished_at=datetime.now(timezone.utc))
 
 
