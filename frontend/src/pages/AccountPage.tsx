@@ -26,6 +26,16 @@ export default function AccountPage() {
     setBusy(false);
   }
 
+  async function signInWithGoogle() {
+    if (!supabase) { setError("Falta configurar la conexión de Supabase en el despliegue."); return; }
+    setBusy(true); setError(""); setMessage("");
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/account` }
+    });
+    if (error) { setError(error.message); setBusy(false); }
+  }
+
   async function signOut() {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
@@ -52,6 +62,10 @@ export default function AccountPage() {
           <button onClick={()=>{setMode("signin");setMessage("");setError("");}} style={{padding:"9px 14px",borderRadius:7,background:mode==="signin"?"#33254d":"#151520",color:"#e8defc"}}>Iniciar sesión</button>
           <button onClick={()=>{setMode("signup");setMessage("");setError("");}} style={{padding:"9px 14px",borderRadius:7,background:mode==="signup"?"#33254d":"#151520",color:"#e8defc"}}>Crear cuenta</button>
         </div>
+        <button type="button" onClick={signInWithGoogle} disabled={busy} style={{width:"100%",padding:12,borderRadius:7,border:"1px solid #454258",background:"#fff",color:"#222",fontWeight:600,cursor:"pointer",marginBottom:14}}>
+          {busy ? "Conectando…" : "Continuar con Google"}
+        </button>
+        <div style={{display:"flex",alignItems:"center",gap:12,color:"#77768b",fontSize:11,marginBottom:14}}><span style={{height:1,background:"#343247",flex:1}}/> O con correo electrónico <span style={{height:1,background:"#343247",flex:1}}/></div>
         <form onSubmit={submit} style={{display:"grid",gap:14}}>
           <label style={{color:"#c9c5d6",fontSize:12}}>Correo electrónico<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu@correo.com" style={{display:"block",width:"100%",marginTop:7,padding:12,borderRadius:7,border:"1px solid #343247",background:"#0b0b13",color:"#eee"}}/></label>
           <label style={{color:"#c9c5d6",fontSize:12}}>Contraseña<input required minLength={8} type="password" autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="Mínimo 8 caracteres" style={{display:"block",width:"100%",marginTop:7,padding:12,borderRadius:7,border:"1px solid #343247",background:"#0b0b13",color:"#eee"}}/></label>
