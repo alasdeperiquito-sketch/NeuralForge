@@ -1,3 +1,4 @@
+import { apiFetch } from "../lib/api";
 import { useEffect, useMemo, useState } from "react";
 import { Activity, BrainCircuit, Cpu, Gauge, Play, RefreshCw, Layers3, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -98,7 +99,7 @@ export default function TrainingPage() {
 
   async function checkEngine() {
     try {
-      const response = await fetch(`${API}/api/engine`);
+      const response = await apiFetch(`${API}/api/engine`);
       if (!response.ok) throw new Error("API no disponible");
       setApiState("online");
       setMessage("Motor PyTorch conectado · CPU");
@@ -126,7 +127,7 @@ export default function TrainingPage() {
     setJob(null);
     setMessage("Preparando tu red neuronal…");
     try {
-      const response = await fetch(`${API}/api/training/custom-runs`, {
+      const response = await apiFetch(`${API}/api/training/custom-runs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, dataset, hidden_layers: layers, activation, optimizer, epochs, learning_rate: rate, input_features: inputFeatures, output_features: outputFeatures }),
