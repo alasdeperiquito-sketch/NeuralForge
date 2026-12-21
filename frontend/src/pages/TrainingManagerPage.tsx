@@ -128,7 +128,8 @@ export default function TrainingManagerPage() {
             {job.status === "running" && <button className="secondary-action" disabled={busy === job.id} onClick={() => act(job.id, "pause")}><CirclePause size={14}/> Pausar</button>}
             {job.status === "paused" && <button className="secondary-action" disabled={busy === job.id} onClick={() => act(job.id, "resume")}><Play size={14}/> Reanudar</button>}
             {(job.status === "queued" || job.status === "running" || job.status === "paused") && <button className="danger-action" disabled={busy === job.id} onClick={() => act(job.id, "cancel")}><Square size={13}/> Cancelar</button>}
-            {job.status === "completed" && <Link className="open-trained-model" to={`/models/${job.model_id}`}>Abrir modelo</Link>}\n            {["completed", "failed", "cancelled"].includes(job.status) && <button className="danger-action" disabled={busy === job.id} onClick={() => deleteLog(job.id)}><Trash2 size={13}/> Borrar log</button>}
+            {job.status === "completed" && <Link className="open-trained-model" to={`/models/${job.model_id}`}>Abrir modelo</Link>}
+            {["completed", "failed", "cancelled"].includes(job.status) && <button className="danger-action" disabled={busy === job.id} onClick={() => deleteLog(job.id)}><Trash2 size={13}/> Borrar log</button>}
           </div></div>
         </article>)}</div>}
     </div>
