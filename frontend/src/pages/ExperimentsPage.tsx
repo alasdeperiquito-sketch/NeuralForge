@@ -131,7 +131,7 @@ export default function ExperimentsPage() {
   const totalRuns = experiments.reduce((sum, group) => sum + group.runs.length, 0);
   const finishedRuns = experiments.reduce((sum, group) => sum + group.runs.filter(run => run.status === "completed" || run.status === "failed").length, 0);
   const allCompleted = experiments.flatMap(group => group.runs).filter(run => run.status === "completed");
-  const best = allCompleted.reduce<({ run: Trial; group: Experiment } | null>((winner, run) => {
+  const best = allCompleted.reduce<{ run: Trial; group: Experiment } | null>((winner, run) => {
     const group = experiments.find(item => item.runs.some(entry => entry.id === run.id))!;
     const score = run.accuracy ?? (run.rmse != null ? -run.rmse : null);
     const winnerScore = winner ? winner.run.accuracy ?? (winner.run.rmse != null ? -winner.run.rmse : null) : null;
