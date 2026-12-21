@@ -14,6 +14,8 @@ export default function ProjectsPage() {
   const { user, loading: authLoading } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [datasets, setDatasets] = useState<SavedDataset[]>([]);
+  const [profileDisplayName, setProfileDisplayName] = useState("");
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -24,16 +26,25 @@ export default function ProjectsPage() {
   const [confirmProject, setConfirmProject] = useState<Project | null>(null);
 
   const refreshWorkspace = useCallback(async () => {
-    if (!supabase || !user) { setProjects([]); setDatasets([]); setLoading(false); return; }
+    if (!supabase || !user) { setProjects([]); setDatasets([]); setProfileDisplayName(""); setProfileAvatarUrl(""); setLoading(false); return; }
     setLoading(true); setError("");
-    const [projectResult, datasetResult] = await Promise.all([
+    const [projectResult, datasetResult, profileResult] = await Promise.all([
       supabase.from("neuralforge_projects").select("id,name,description,created_at,updated_at").order("updated_at", { ascending: false }),
-      supabase.from("neuralforge_datasets").select("id,name,format,size_bytes,row_count,created_at").order("created_at", { ascending: false }).limit(6)
+      supabase.from("neuralforge_datasets").select("id,name,format,size_bytes,row_count,created_at").order("created_at", { ascending: false }).limit(6),
+      supabase.from("neuralforge_profiles").select("display_name,avatar_url").eq("user_id", user.id).maybeSingle()
     ]);
     if (projectResult.error) setError("Proyectos: " + projectResult.error.message);
     else setProjects((projectResult.data ?? []) as Project[]);
     if (datasetResult.error) setError(current => [current, "Datasets: " + datasetResult.error.message].filter(Boolean).join(" · "));
     else setDatasets((datasetResult.data ?? []) as SavedDataset[]);
+    if (profileResult.error) setError(current => [current, "Perfil: " + profileResult.error.message].filter(Boolean).join(" · "));
+    else {
+      setProfileDisplayName(profileResult.data?.display_name ?? "");
+      if (profileResult.data?.avatar_url) {
+        const { data: signed } = await supabase.storage.from("neuralforge-avatars").createSignedUrl(profileResult.data.avatar_url, 3600);
+        setProfileAvatarUrl(signed?.signedUrl ?? "");
+      } else setProfileAvatarUrl("");
+    }
     setLoading(false);
   }, [user?.id]);
 
@@ -73,7 +84,7 @@ export default function ProjectsPage() {
   if (!user) return <section className="route-page"><div className="page-kicker">NEURALFORGE / WORKSPACE</div><h1>Mi espacio de trabajo</h1><p className="page-lead">Inicia sesión para acceder a tus proyectos y archivos sincronizados.</p><Link to="/account" className="primary-action">Iniciar sesión <ArrowUpRight size={14}/></Link></section>;
 
   const provider = String(user.app_metadata?.provider ?? "email");
-  const providerLabel = provider === "google" ? "Google" : provider === "discord" ? "Discord" : "Correo electrónico";
+  const providerLabel = provider === "google" ? "Google" : provider === "discord" ? "Discord" : provider === "github" ? "GitHub" : "Correo electrónico";
 
   return <section className="route-page">
     <div className="page-kicker">NEURALFORGE / PERSONAL WORKSPACE</div>
@@ -83,9 +94,10 @@ export default function ProjectsPage() {
     </div>
 
     <div className="route-panel" style={{padding:18,marginBottom:18,display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
-      <span className="nf-avatar" style={{width:48,height:48,fontSize:18,display:"grid",placeItems:"center"}}><UserRound size={22}/></span>
+      <span className="nf-avatar" style={{width:48,height:48,fontSize:18,display:"grid",placeItems:"center",overflow:"hidden"}}>{profileAvatarUrl ? <img src={profileAvatarUrl} alt="Foto de perfil" style={{width:"100%",height:"100%",objectFit:"cover"}}/> : <UserRound size={22}/>}</span>
       <div style={{flex:1,minWidth:190}}>
-        <b style={{color:"#eee",fontSize:13}}>{user.email ?? "Cuenta NeuralForge"}</b>
+        <b style={{color:"#eee",fontSize:13}}>{profileDisplayName || user.email || "Cuenta NeuralForge"}</b>
+        <div style={{fontSize:10,color:"#9291a6",marginTop:5}}>{user.email ?? "Cuenta privada"}</div>
         <div style={{fontSize:10,color:"#9291a6",marginTop:5}}>Sesión iniciada con {providerLabel} · Miembro desde {user.created_at ? dateLabel(user.created_at) : "—"}</div>
       </div>
       <span style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:10,color:"#75ddb6",background:"#142b27",padding:"7px 10px",borderRadius:20}}><ShieldCheck size={13}/> Cuenta conectada</span>
