@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from .auth import require_user, verify_access_token
 from .custom_training import build_network
 from .text_training import CharTransformer
+from .runtime import TORCH_TRAINING_LOCK
 
 router = APIRouter(tags=["engine", "api-access"])
 torch.set_num_threads(1)
@@ -79,7 +80,7 @@ class ImportModelRequest(BaseModel):
     archive_base64: str = Field(min_length=1, max_length=28_000_000)
 
 
-def _generate_text(row, prompt: str, max_tokens: int, temperature: float = 0.8) -> str:
+def _generate_text_unlocked(row, prompt: str, max_tokens: int, temperature: float = 0.8) -> str:
     arch = row["architecture"]
     chars = arch.get("chars") or []
     if not chars:
@@ -97,12 +98,18 @@ def _generate_text(row, prompt: str, max_tokens: int, temperature: float = 0.8) 
     model.eval()
     context = torch.tensor([[stoi[ch] for ch in prompt]], dtype=torch.long) if prompt else torch.zeros((1, 1), dtype=torch.long)
     generated = context
-    with torch.no_grad():
+    with torch.inference_mode():
         for _ in range(max_tokens):
             logits = model(generated[:, -int(arch["block_size"]):])[:, -1, :]
             probs = torch.softmax(logits / max(temperature, 0.1), dim=-1)
             generated = torch.cat((generated, torch.multinomial(probs, 1)), dim=1)
     return "".join(chars[int(token)] for token in generated[0].tolist())
+
+
+def _generate_text(row, prompt: str, max_tokens: int, temperature: float = 0.8) -> str:
+    # Text inference shares the same memory slot as training.
+    with TORCH_TRAINING_LOCK:
+        return _generate_text_unlocked(row, prompt, max_tokens, temperature)
 
 
 @router.get("/api/keys")
@@ -209,7 +216,7 @@ async def public_model_prediction(model_id: uuid.UUID, payload: PredictRequest, 
             raise HTTPException(status_code=422, detail=f"El modelo necesita {architecture.get('input_features', 2)} entradas.")
         model.load_state_dict(torch.load(io.BytesIO(bytes(weights)), map_location="cpu", weights_only=True))
         model.eval()
-        with torch.no_grad():
+        with torch.inference_mode():
             output = model(torch.tensor([payload.inputs], dtype=torch.float32))[0]
             if task == "regression":
                 return {"model_id": str(model_id), "task": task,
@@ -405,7 +412,7 @@ async def warmup_model(model_id: uuid.UUID, user_id: str = Depends(require_user)
                                     arch["attention_heads"], arch["layers"])
             model.load_state_dict(torch.load(io.BytesIO(bytes(row[2])), map_location="cpu", weights_only=True))
             model.eval()
-            with torch.no_grad():
+            with torch.inference_mode():
                 model(torch.zeros((1, 1), dtype=torch.long))
         else:
             arch = row[1]
@@ -418,7 +425,7 @@ async def warmup_model(model_id: uuid.UUID, user_id: str = Depends(require_user)
                     int(arch.get("input_features", 2)), arch.get("output_features"))
             model.load_state_dict(torch.load(io.BytesIO(bytes(row[2])), map_location="cpu", weights_only=True))
             model.eval()
-            with torch.no_grad():
+            with torch.inference_mode():
                 model(torch.zeros((1, int(arch.get("input_features", 2))), dtype=torch.float32))
     except Exception as exc:
         raise HTTPException(status_code=422, detail="El motor no pudo cargar esta arquitectura.") from exc
