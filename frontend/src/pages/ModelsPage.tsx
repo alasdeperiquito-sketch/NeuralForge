@@ -97,7 +97,9 @@ export default function ModelsPage() {
         <div><BrainCircuit size={17}/><span>Modelos guardados</span><b>{models.length}</b></div>
       </div>
       <div className="route-panel">
-        <div className="list-heading"><h2>Model Hub · Mis modelos</h2><span>{models.length} guardados</span></div>\n        {importMessage && <p className="community-notice">{importMessage}</p>}\n        <div className="model-hub-search"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar modelos por nombre o tipo…"/></div>
+        <div className="list-heading"><h2>Model Hub · Mis modelos</h2><span>{models.length} guardados</span></div>
+        {importMessage && <p className="community-notice">{importMessage}</p>}
+        <div className="model-hub-search"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar modelos por nombre o tipo…"/></div>
         {loading ? <div className="models-empty">Cargando biblioteca…</div> : error ? (
           <div className="models-error"><b>No se pudo abrir la biblioteca</b><p>{error}</p><button onClick={loadModels}>Reintentar</button></div>
         ) : models.length === 0 ? (
@@ -107,7 +109,8 @@ export default function ModelsPage() {
             <BrainCircuit size={19}/>
             <div><b>{model.name}</b><small>{model.model_type === "text-transformer" ? "Transformer de texto · Tokenizador por caracteres" : "MLP personalizado · " + (model.architecture?.dataset ?? "Dataset")} · {new Date(model.created_at).toLocaleString()}</small></div>
             <span>{model.metrics.accuracy != null ? `${model.metrics.accuracy}% accuracy` : model.metrics.rmse != null ? `RMSE ${model.metrics.rmse}` : "Entrenado"}</span>
-            <Link to={`/models/${model.id}`}>Abrir <ExternalLink size={13}/></Link>\n            <button className="models-refresh" onClick={()=>exportModel(model)} title="Exportar archivo .nfmodel"><Download size={14}/></button>
+            <Link to={`/models/${model.id}`}>Abrir <ExternalLink size={13}/></Link>
+            <button className="models-refresh" onClick={()=>exportModel(model)} title="Exportar archivo .nfmodel"><Download size={14}/></button>
             <button className="model-delete-trigger" onClick={() => { setConfirmingId(model.id); setDeleteError(""); }} aria-label={"Eliminar " + model.name} title="Eliminar modelo"><Trash2 size={15}/></button>
             {confirmingId === model.id && (
               <div className="model-delete-confirm" role="dialog" aria-label="Confirmar eliminación">
