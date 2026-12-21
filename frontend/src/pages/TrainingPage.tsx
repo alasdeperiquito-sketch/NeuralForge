@@ -83,10 +83,10 @@ function useSessionState<T>(key: string, initialValue: T) {
 export default function TrainingPage() {
   const preferences = getPreferences();
   const [name, setName] = useSessionState("name", "Mi primera red");
-  const [dataset, setDataset] = useSessionState("dataset", preferences.defaultDataset);
+  const [dataset, setDataset] = useSessionState<string>("dataset", preferences.defaultDataset);
   const [hiddenLayers, setHiddenLayers] = useSessionState("hiddenLayers", preferences.defaultHiddenLayers);
-  const [activation, setActivation] = useSessionState("activation", preferences.defaultActivation);
-  const [optimizer, setOptimizer] = useSessionState("optimizer", preferences.defaultOptimizer);
+  const [activation, setActivation] = useSessionState<string>("activation", preferences.defaultActivation);
+  const [optimizer, setOptimizer] = useSessionState<string>("optimizer", preferences.defaultOptimizer);
   const [epochs, setEpochs] = useSessionState("epochs", preferences.defaultEpochs);
   const [learningRate, setLearningRate] = useSessionState("learningRate", preferences.defaultLearningRate);
   const [inputFeatures, setInputFeatures] = useSessionState("inputFeatures", 2);
