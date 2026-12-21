@@ -24,7 +24,7 @@ const formatDate = (value?: string) => value
   ? new Date(value).toLocaleString(undefined, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
   : "Fecha no disponible";
 const displayName = (file: CloudFile) => file.bucket === "user-datasets" && file.name.length > 37 ? file.name.slice(37) : file.name.replace(/^[0-9]+-[0-9]+-/, "");
-const safeFileName = (name: string) => name.normalize("NFKC").replaceAll("/", "_").replaceAll("\\", "_").replaceAll(String.fromCharCode(0), "").trim().slice(0, 150) || "archivo";
+const safeFileName = (name: string) => name.normalize("NFKC").split("/").join("_").split(String.fromCharCode(92)).join("_").split(String.fromCharCode(0)).join("").trim().slice(0, 150) || "archivo";
 
 export default function CloudFilesPage() {
   const { user, loading: authLoading } = useAuth();
