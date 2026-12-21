@@ -1,0 +1,2 @@
+import { FlaskConical, Plus } from "lucide-react";
+export default function ExperimentsPage(){return <section className="route-page"><div className="page-kicker">NEURALFORGE / RESEARCH</div><h1>Experimentos</h1><p className="page-lead">Compara configuraciones, resultados y versiones de tus modelos.</p><div className="route-panel empty-state"><FlaskConical/><h2>Aún no hay experimentos</h2><p>Crea una ejecución de entrenamiento para empezar a registrar resultados.</p><button className="primary-action"><Plus size={15}/> Nuevo experimento</button></div></section>}
