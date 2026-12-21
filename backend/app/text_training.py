@@ -180,7 +180,7 @@ def train_claimed(row):
             optimizer.step()
             total += float(loss.item())
         model.eval()
-        with torch.no_grad():
+        with torch.inference_mode():
             vx,vy=batch(val_data)
             val_loss=float(torch.nn.functional.cross_entropy(model(vx).reshape(-1,len(chars)),vy.reshape(-1)).item())
         last_loss = round(total/10, 5)
@@ -198,7 +198,7 @@ def train_claimed(row):
     # the model row) do not contain loss values. Recompute metrics without retraining.
     if last_loss is None or last_val_loss is None:
         model.eval()
-        with torch.no_grad():
+        with torch.inference_mode():
             tx, ty = batch(train_data)
             vx, vy = batch(val_data)
             last_loss = float(torch.nn.functional.cross_entropy(
@@ -309,7 +309,7 @@ async def generate_text(job_id: str, payload: GenerateRequest, user_id: str = De
     context=torch.tensor([[stoi[ch] for ch in payload.prompt]],dtype=torch.long) if payload.prompt else torch.zeros((1,1),dtype=torch.long)
     generated=context
     model.eval()
-    with torch.no_grad():
+    with torch.inference_mode():
         for _ in range(payload.max_new_tokens):
             logits=model(generated[:,-arch["block_size"]:])[:,-1,:]
             generated=torch.cat((generated,torch.multinomial(torch.softmax(logits,dim=-1),1)),dim=1)
@@ -332,7 +332,7 @@ async def generate_saved_text_model(model_id: str, payload: GenerateRequest, use
     model.load_state_dict(torch.load(io.BytesIO(bytes(row["weights"])),map_location="cpu",weights_only=True))
     context=torch.tensor([[stoi[ch] for ch in payload.prompt]],dtype=torch.long) if payload.prompt else torch.zeros((1,1),dtype=torch.long)
     generated=context; model.eval()
-    with torch.no_grad():
+    with torch.inference_mode():
         for _ in range(payload.max_new_tokens):
             logits=model(generated[:,-arch["block_size"]:])[:,-1,:]
             generated=torch.cat((generated,torch.multinomial(torch.softmax(logits,dim=-1),1)),dim=1)
