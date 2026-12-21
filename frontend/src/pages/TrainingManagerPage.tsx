@@ -35,7 +35,8 @@ export default function TrainingManagerPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [etaClock, setEtaClock] = useState(Date.now());\n  const [clearing, setClearing] = useState(false);
+  const [etaClock, setEtaClock] = useState(Date.now());
+  const [clearing, setClearing] = useState(false);
   useEffect(() => {
     const timer = window.setInterval(() => setEtaClock(Date.now()), 10_000);
     return () => window.clearInterval(timer);
