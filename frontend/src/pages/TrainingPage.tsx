@@ -184,7 +184,7 @@ export default function TrainingPage() {
           <label htmlFor="model-name">Nombre del modelo</label>
           <input id="model-name" value={name} onChange={event => setName(event.target.value)} maxLength={80}/>
           <label htmlFor="training-dataset">Dataset de entrenamiento</label>
-          <select id="training-dataset" value={dataset} onChange={event => setDataset(event.target.value)}>
+          <select id="training-dataset" value={dataset} onChange={event => { const next = event.target.value; setDataset(next); if (next !== "regression" && outputFeatures < 2) setOutputFeatures(2); }}>
             <option value="xor">XOR · Patrones lógicos</option>
             <option value="circles">Círculos · Clasificación espacial</option>
             <option value="spiral">Espirales · Patrones complejos</option>
