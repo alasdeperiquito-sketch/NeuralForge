@@ -8,7 +8,8 @@ type SavedModel = {
   id: string;
   name: string;
   model_type: string;
-  metrics: { epochs?: number; loss?: number; accuracy?: number };
+  metrics: { epochs?: number; loss?: number; accuracy?: number | null; rmse?: number | null };
+  architecture?: { dataset?: string; task?: string };
   created_at: string;
 };
 
@@ -54,8 +55,8 @@ export default function ModelsPage() {
         ) : models.map(model => (
           <div className="resource-row saved-model-row" key={model.id}>
             <BrainCircuit size={19}/>
-            <div><b>{model.name}</b><small>MLP · Clasificación de círculos · {new Date(model.created_at).toLocaleString()}</small></div>
-            <span>{model.metrics.accuracy ?? "—"}% accuracy</span>
+            <div><b>{model.name}</b><small>MLP personalizado · {model.architecture?.dataset ?? "Dataset"} · {new Date(model.created_at).toLocaleString()}</small></div>
+            <span>{model.metrics.accuracy != null ? `${model.metrics.accuracy}% accuracy` : model.metrics.rmse != null ? `RMSE ${model.metrics.rmse}` : "Entrenado"}</span>
             <Link to={`/models/${model.id}`}>Abrir <ExternalLink size={13}/></Link>
           </div>
         ))}
