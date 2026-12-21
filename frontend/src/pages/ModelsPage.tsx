@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrainCircuit, Database, ExternalLink, RefreshCw } from "lucide-react";
+import { BrainCircuit, Database, ExternalLink, RefreshCw, Trash2, X, AlertTriangle } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const API = "https://neuralforge-api-qtzm.onrender.com";
@@ -17,6 +17,9 @@ export default function ModelsPage() {
   const [models, setModels] = useState<SavedModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   async function loadModels() {
     setLoading(true);
@@ -34,6 +37,22 @@ export default function ModelsPage() {
   }
 
   useEffect(() => { loadModels(); }, []);
+
+  async function deleteModel(model: SavedModel) {
+    setDeletingId(model.id);
+    setDeleteError("");
+    try {
+      const response = await fetch(`${API}/api/models/${model.id}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "No se pudo eliminar el modelo.");
+      setModels(current => current.filter(item => item.id !== model.id));
+      setConfirmingId(null);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Error al eliminar el modelo.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   return (
     <section className="route-page">
@@ -58,6 +77,18 @@ export default function ModelsPage() {
             <div><b>{model.name}</b><small>MLP personalizado · {model.architecture?.dataset ?? "Dataset"} · {new Date(model.created_at).toLocaleString()}</small></div>
             <span>{model.metrics.accuracy != null ? `${model.metrics.accuracy}% accuracy` : model.metrics.rmse != null ? `RMSE ${model.metrics.rmse}` : "Entrenado"}</span>
             <Link to={`/models/${model.id}`}>Abrir <ExternalLink size={13}/></Link>
+            <button className="model-delete-trigger" onClick={() => { setConfirmingId(model.id); setDeleteError(""); }} aria-label={"Eliminar " + model.name} title="Eliminar modelo"><Trash2 size={15}/></button>
+            {confirmingId === model.id && (
+              <div className="model-delete-confirm" role="dialog" aria-label="Confirmar eliminación">
+                <div className="model-delete-confirm-title"><AlertTriangle size={15}/> ¿Eliminar este modelo?</div>
+                <p>Se borrarán sus pesos y métricas guardadas. Esta acción no se puede deshacer.</p>
+                {deleteError && <small className="model-delete-error">{deleteError}</small>}
+                <div className="model-delete-actions">
+                  <button onClick={() => setConfirmingId(null)} disabled={deletingId === model.id}><X size={13}/> Cancelar</button>
+                  <button className="danger" onClick={() => deleteModel(model)} disabled={deletingId === model.id}>{deletingId === model.id ? "Eliminando…" : "Sí, eliminar"}</button>
+                </div>
+              </div>
+            )}
           </div>
         ))}
       </div>
