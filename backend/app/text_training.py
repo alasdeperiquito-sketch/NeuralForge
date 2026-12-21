@@ -289,3 +289,25 @@ async def generate_text(job_id: str, payload: GenerateRequest):
             generated=torch.cat((generated,torch.multinomial(torch.softmax(logits,dim=-1),1)),dim=1)
     result="".join(chars[int(token)] for token in generated[0].tolist())
     return {"text":result,"model":row["name"],"model_id":str(row["model_id"])}
+
+
+@router.post("/models/{model_id}/generate")
+async def generate_saved_text_model(model_id: str, payload: GenerateRequest):
+    with db() as conn, conn.cursor() as cur:
+        cur.execute("select name, architecture, weights from public.neuralforge_models where id=%s and model_type='text-transformer'", (model_id,))
+        row=cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Modelo de texto no encontrado.")
+    arch=row["architecture"]; chars=arch["chars"]; stoi={ch:i for i,ch in enumerate(chars)}
+    unknown=[ch for ch in payload.prompt if ch not in stoi]
+    if unknown:
+        raise HTTPException(status_code=422, detail="El prompt contiene caracteres que no aparecen en el dataset.")
+    model=CharTransformer(len(chars),arch["block_size"],arch["embedding_size"],arch["attention_heads"],arch["layers"])
+    model.load_state_dict(torch.load(io.BytesIO(bytes(row["weights"])),map_location="cpu",weights_only=True))
+    context=torch.tensor([[stoi[ch] for ch in payload.prompt]],dtype=torch.long) if payload.prompt else torch.zeros((1,1),dtype=torch.long)
+    generated=context; model.eval()
+    with torch.no_grad():
+        for _ in range(payload.max_new_tokens):
+            logits=model(generated[:,-arch["block_size"]:])[:,-1,:]
+            generated=torch.cat((generated,torch.multinomial(torch.softmax(logits,dim=-1),1)),dim=1)
+    return {"text":"".join(chars[int(token)] for token in generated[0].tolist()),"model":row["name"],"model_id":model_id}
