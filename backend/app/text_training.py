@@ -71,6 +71,7 @@ def public_job(row):
         "loss": row["loss"], "accuracy": row["accuracy"], "rmse": row["rmse"],
         "error": row["error"], "created_at": row["created_at"].isoformat() if row["created_at"] else None,
         "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None,
+        "started_at": row["started_at"].isoformat() if row.get("started_at") else None,
     }
 
 
