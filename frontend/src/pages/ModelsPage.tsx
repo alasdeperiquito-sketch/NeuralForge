@@ -74,7 +74,7 @@ export default function ModelsPage() {
         ) : models.map(model => (
           <div className="resource-row saved-model-row" key={model.id}>
             <BrainCircuit size={19}/>
-            <div><b>{model.name}</b><small>MLP personalizado · {model.architecture?.dataset ?? "Dataset"} · {new Date(model.created_at).toLocaleString()}</small></div>
+            <div><b>{model.name}</b><small>{model.model_type === "text-transformer" ? "Transformer de texto · Tokenizador por caracteres" : "MLP personalizado · " + (model.architecture?.dataset ?? "Dataset")} · {new Date(model.created_at).toLocaleString()}</small></div>
             <span>{model.metrics.accuracy != null ? `${model.metrics.accuracy}% accuracy` : model.metrics.rmse != null ? `RMSE ${model.metrics.rmse}` : "Entrenado"}</span>
             <Link to={`/models/${model.id}`}>Abrir <ExternalLink size={13}/></Link>
             <button className="model-delete-trigger" onClick={() => { setConfirmingId(model.id); setDeleteError(""); }} aria-label={"Eliminar " + model.name} title="Eliminar modelo"><Trash2 size={15}/></button>
