@@ -1,11 +1,13 @@
 import { useMemo, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Database, FileJson, FileSpreadsheet, Upload, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Database, Download, FileJson, FileSpreadsheet, SlidersHorizontal, Upload, X } from "lucide-react";
 
 type DatasetRow = Record<string, string>;
 type Dataset = { name: string; format: "CSV" | "JSON"; columns: string[]; rows: DatasetRow[]; bytes: number };
+type MissingMode = "drop" | "fill";
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_ROWS = 50000;
 const cellStyle: React.CSSProperties = { padding: "10px 12px", borderBottom: "1px solid #29283a", textAlign: "left", whiteSpace: "nowrap", maxWidth: 240, overflow: "hidden", textOverflow: "ellipsis" };
+const fieldStyle: React.CSSProperties = { display: "block", width: "100%", padding: 10, background: "#0b0b13", border: "1px solid #343247", color: "#eee", borderRadius: 6, fontSize: 11 };
 
 function parseCsv(source: string): DatasetRow[] {
   const firstLine = source.split(/\r?\n/, 1)[0] ?? "";
@@ -31,7 +33,7 @@ function parseCsv(source: string): DatasetRow[] {
   if (row.some(value => value.trim() !== "")) records.push(row);
   if (records.length < 2) throw new Error("El CSV debe incluir una cabecera y al menos una fila de datos.");
   if (records.length - 1 > MAX_ROWS) throw new Error("El archivo supera el límite de 50.000 filas.");
-  const headers = records[0].map((value, index) => value.trim() || `columna_${index + 1}`);
+  const headers = records[0].map((value, index) => value.trim() || \`columna_\${index + 1}\`);
   return records.slice(1).map(values => Object.fromEntries(headers.map((header, index) => [header, values[index]?.trim() ?? ""])));
 }
 
@@ -58,6 +60,10 @@ function inferType(values: string[]): string {
   if (present.every(value => Number.isFinite(Number(value)))) return "Numérico";
   return "Texto";
 }
+function csvCell(value: string | number) {
+  const text = String(value);
+  return /[",\n;]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
 
 export default function DatasetsPage() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -65,14 +71,21 @@ export default function DatasetsPage() {
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [features, setFeatures] = useState<string[]>([]);
+  const [target, setTarget] = useState("");
+  const [missingMode, setMissingMode] = useState<MissingMode>("drop");
+  const [normalize, setNormalize] = useState(true);
+  const [trainPercent, setTrainPercent] = useState(70);
+
   const columns = useMemo(() => dataset?.columns.map(name => ({
-    name, type: inferType((dataset?.rows ?? []).slice(0, 1000).map(row => row[name] ?? "")),
+    name, type: inferType((dataset?.rows ?? []).map(row => row[name] ?? "")),
     filled: (dataset?.rows ?? []).filter(row => (row[name] ?? "").trim() !== "").length
   })) ?? [], [dataset]);
+  const numericColumns = columns.filter(column => column.type === "Numérico").map(column => column.name);
 
   async function importFile(file?: File) {
     if (!file) return;
-    setError(""); setDataset(null);
+    setError(""); setDataset(null); setFeatures([]); setTarget("");
     if (!/\.(csv|json)$/i.test(file.name)) { setError("Formato no compatible. Selecciona un archivo .csv o .json."); return; }
     if (file.size > MAX_FILE_BYTES) { setError("El archivo supera el límite de 10 MB."); return; }
     setBusy(true);
@@ -83,12 +96,66 @@ export default function DatasetsPage() {
       if (!rows.length) throw new Error("No se encontraron filas de datos.");
       const headers = [...new Set(rows.flatMap(row => Object.keys(row)))];
       setDataset({ name: file.name, format: isCsv ? "CSV" : "JSON", columns: headers, rows, bytes: file.size });
+      const types = headers.map(name => ({ name, type: inferType(rows.map(row => row[name] ?? "")) }));
+      const numeric = types.filter(column => column.type === "Numérico").map(column => column.name);
+      setFeatures(numeric);
+      setTarget(types.find(column => !numeric.includes(column.name))?.name ?? headers.find(name => !numeric.includes(name)) ?? "");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "No se pudo leer el archivo.");
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";
     }
+  }
+
+  const prepared = useMemo(() => {
+    if (!dataset || !features.length || !target || features.includes(target)) return null;
+    const source = dataset.rows.filter(row => {
+      const needed = [...features, target];
+      return missingMode === "fill" || needed.every(name => (row[name] ?? "").trim() !== "");
+    });
+    if (!source.length) return null;
+    const means: Record<string, number> = {};
+    const mins: Record<string, number> = {};
+    const maxs: Record<string, number> = {};
+    for (const name of features) {
+      const values = source.map(row => Number(row[name])).filter(Number.isFinite);
+      means[name] = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+      mins[name] = values.length ? Math.min(...values) : 0;
+      maxs[name] = values.length ? Math.max(...values) : 0;
+    }
+    const targetValues = [...new Set(source.map(row => row[target]).filter(value => value.trim() !== ""))].sort();
+    const targetNumeric = inferType(source.map(row => row[target])) === "Numérico";
+    const labelMap = new Map(targetValues.map((value, index) => [value, index]));
+    const rows = source.map((row, index) => {
+      const values: Record<string, number | string> = {};
+      for (const name of features) {
+        const raw = row[name]?.trim() ?? "";
+        const number = raw === "" ? means[name] : Number(raw);
+        const range = maxs[name] - mins[name];
+        values[name] = normalize && range > 0 ? (number - mins[name]) / range : number;
+      }
+      const rawTarget = row[target]?.trim() ?? "";
+      values[target] = rawTarget === "" ? (targetNumeric ? 0 : -1) : targetNumeric ? Number(rawTarget) : (labelMap.get(rawTarget) ?? -1);
+      return { values, originalIndex: index };
+    });
+    const shuffled = [...rows].sort((a, b) => ((a.originalIndex * 9301 + 49297) % 233280) - ((b.originalIndex * 9301 + 49297) % 233280));
+    const trainCount = Math.max(1, Math.floor(shuffled.length * trainPercent / 100));
+    const remaining = shuffled.length - trainCount;
+    const validationCount = remaining > 1 ? Math.max(1, Math.floor(remaining / 2)) : remaining;
+    const labeled = shuffled.map((row, index) => ({ ...row, split: index < trainCount ? "Entrenamiento" : index < trainCount + validationCount ? "Validación" : "Prueba" }));
+    return { rows: labeled, targetValues, targetNumeric, removed: dataset.rows.length - source.length, trainCount, validationCount, testCount: shuffled.length - trainCount - validationCount };
+  }, [dataset, features, target, missingMode, normalize, trainPercent]);
+
+  function downloadPrepared() {
+    if (!prepared) return;
+    const headers = [...features, target, "conjunto"];
+    const lines = [headers.map(csvCell).join(","), ...prepared.rows.map(row => [...features.map(name => String(row.values[name])), String(row.values[target]), row.split].map(csvCell).join(","))];
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = "neuralforge_dataset_preparado.csv"; anchor.click();
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -106,7 +173,7 @@ export default function DatasetsPage() {
         <div className="list-heading"><h2><Upload size={16}/> Importar datos</h2><span>Máximo 10 MB · 50.000 filas</span></div>
         <input ref={inputRef} type="file" accept=".csv,.json,application/json,text/csv" style={{ display: "none" }} onChange={event => importFile(event.target.files?.[0])}/>
         <div role="button" tabIndex={0} onClick={() => inputRef.current?.click()} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") inputRef.current?.click(); }} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); importFile(event.dataTransfer.files?.[0]); }}
-          style={{ margin: 16, minHeight: 180, border: `1px dashed ${dragging ? "#a78bfa" : "#51436f"}`, borderRadius: 12, background: dragging ? "#211a32" : "#12121d", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 10, cursor: "pointer", padding: 22, textAlign: "center" }}>
+          style={{ margin: 16, minHeight: 180, border: \`1px dashed \${dragging ? "#a78bfa" : "#51436f"}\`, borderRadius: 12, background: dragging ? "#211a32" : "#12121d", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 10, cursor: "pointer", padding: 22, textAlign: "center" }}>
           <span style={{ width: 48, height: 48, display: "grid", placeItems: "center", borderRadius: 14, color: "#c5a5ff", background: "#2b2042" }}><Upload size={23}/></span>
           <b style={{ color: "#e5dcf7" }}>{busy ? "Leyendo dataset…" : "Arrastra tu archivo aquí"}</b>
           <span style={{ color: "#9290a5", fontSize: 12 }}>o haz clic para buscarlo en tu dispositivo</span>
@@ -116,7 +183,7 @@ export default function DatasetsPage() {
       </div>
       {dataset && <>
         <div className="route-panel" style={{ marginBottom: 18 }}>
-          <div className="list-heading"><h2><Database size={16}/> {dataset.name}</h2><button onClick={() => setDataset(null)} style={{ display: "flex", alignItems: "center", gap: 6 }}><X size={14}/> Quitar</button></div>
+          <div className="list-heading"><h2><Database size={16}/> {dataset.name}</h2><button onClick={() => { setDataset(null); setFeatures([]); setTarget(""); }} style={{ display: "flex", alignItems: "center", gap: 6 }}><X size={14}/> Quitar</button></div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 18, padding: "0 16px 16px", color: "#a4a2b5", fontSize: 11 }}>
             <span>{dataset.rows.length.toLocaleString("es-ES")} filas</span><span>{dataset.columns.length} columnas</span><span>{(dataset.bytes / 1024).toFixed(1)} KB</span><span style={{ color: "#6edbb4" }}>✓ Importado correctamente</span>
           </div>
@@ -128,12 +195,61 @@ export default function DatasetsPage() {
           </div>
           <div style={{ padding: 12, color: "#858397", fontSize: 10 }}>Vista previa de {Math.min(8, dataset.rows.length)} de {dataset.rows.length.toLocaleString("es-ES")} filas.</div>
         </div>
-        <div className="route-panel">
+        <div className="route-panel" style={{ marginBottom: 18 }}>
           <div className="list-heading"><h2>Esquema de columnas</h2><span>{columns.length} características</span></div>
           {columns.map(column => <div className="resource-row" key={column.name}><Database size={17}/><div><b>{column.name}</b><small>{column.type} · {column.filled.toLocaleString("es-ES")} valores · {dataset.rows.length - column.filled} vacíos</small></div><span>{column.type}</span></div>)}
         </div>
+        <div className="route-panel" style={{ marginBottom: 18 }}>
+          <div className="training-panel-heading"><div><h2><SlidersHorizontal size={16}/> Preparación de datos</h2><p>Configura las columnas y transforma el dataset antes de entrenar.</p></div><span className="engine-pill"><i/> LOCAL</span></div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 18 }}>
+            <div>
+              <label>Columna objetivo (lo que quieres predecir)</label>
+              <select value={target} onChange={event => setTarget(event.target.value)} style={fieldStyle}>
+                <option value="">Selecciona una columna</option>
+                {dataset.columns.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label>Valores ausentes</label>
+              <select value={missingMode} onChange={event => setMissingMode(event.target.value as MissingMode)} style={fieldStyle}>
+                <option value="drop">Eliminar filas incompletas</option>
+                <option value="fill">Rellenar valores numéricos con la media</option>
+              </select>
+            </div>
+            <div>
+              <label>Datos para entrenamiento: {trainPercent}%</label>
+              <input type="range" min="60" max="90" step="5" value={trainPercent} onChange={event => setTrainPercent(Number(event.target.value))} style={{ width: "100%", accentColor: "#9c79e8" }}/>
+              <small style={{ color: "#77768c", fontSize: 10 }}>El resto se divide entre validación y prueba.</small>
+            </div>
+          </div>
+          <label style={{ marginTop: 18 }}>Columnas de entrada (características numéricas)</label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 8 }}>
+            {numericColumns.map(name => <label key={name} style={{ display: "flex", alignItems: "center", gap: 8, padding: 10, margin: 0, border: "1px solid #343247", borderRadius: 6, background: "#0d0d16", color: "#c7c2d5" }}><input type="checkbox" checked={features.includes(name)} disabled={name === target} onChange={event => setFeatures(current => event.target.checked ? [...current, name] : current.filter(item => item !== name))}/>{name}</label>)}
+          </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 16 }}><input type="checkbox" checked={normalize} onChange={event => setNormalize(event.target.checked)}/> Normalizar entradas numéricas (escala 0–1)</label>
+          <p style={{ color: "#858397", fontSize: 10, lineHeight: 1.6 }}>Las etiquetas de texto de la columna objetivo se convierten en números. Las columnas de entrada disponibles son las detectadas como numéricas.</p>
+        </div>
+        <div className="route-panel">
+          <div className="list-heading"><h2>Dataset preparado</h2>{prepared && <button onClick={downloadPrepared} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><Download size={14}/> Exportar CSV</button>}</div>
+          {!features.length || !target || features.includes(target) ? <p>Selecciona al menos una entrada numérica y una columna objetivo diferente para preparar los datos.</p> : !prepared ? <p>No hay filas válidas con esta configuración. Revisa las columnas seleccionadas.</p> : <>
+            <div className="metric-grid">
+              <article className="metric-card"><span>Filas preparadas</span><strong>{prepared.rows.length}</strong><small>{prepared.removed} filas eliminadas</small></article>
+              <article className="metric-card"><span>Entrenamiento</span><strong>{prepared.trainCount}</strong><small>{trainPercent}% aproximado</small></article>
+              <article className="metric-card"><span>Validación</span><strong>{prepared.validationCount}</strong><small>Para comprobar el aprendizaje</small></article>
+              <article className="metric-card"><span>Prueba</span><strong>{prepared.testCount}</strong><small>Para evaluación final</small></article>
+            </div>
+            <p style={{ color: "#a7a3b8", fontSize: 10 }}>Objetivo: <b>{target}</b> · {prepared.targetNumeric ? "Regresión / valor numérico" : \`Clasificación · \${prepared.targetValues.length} categorías codificadas\`}</p>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+                <thead><tr style={{ background: "#171522", color: "#c9b5f5" }}>{[...features, target, "conjunto"].map(name => <th key={name} style={cellStyle}>{name}</th>)}</tr></thead>
+                <tbody>{prepared.rows.slice(0, 8).map((row, index) => <tr key={index}>{[...features, target].map(name => <td key={name} style={cellStyle}>{Number(row.values[name]).toFixed(3)}</td>)}<td style={cellStyle}>{row.split}</td></tr>)}</tbody>
+              </table>
+            </div>
+            {!prepared.targetNumeric && <p style={{ color: "#858397", fontSize: 10 }}>Codificación de etiquetas: {prepared.targetValues.map((value, index) => \`\${value} = \${index}\`).join(" · ")}</p>}
+          </>}
+        </div>
       </>}
-      <p style={{ color: "#77768b", fontSize: 11, marginTop: 16 }}>En esta primera versión, el dataset se procesa localmente en tu navegador y no se sube a ningún servidor. La conexión con el entrenador y el guardado en tu biblioteca serán la siguiente fase.</p>
+      <p style={{ color: "#77768b", fontSize: 11, marginTop: 16 }}>La preparación se realiza en tu navegador. Puedes exportar el CSV procesado; la conexión automática con el motor PyTorch será una fase posterior.</p>
     </section>
   );
 }
