@@ -37,6 +37,7 @@ export default function TrainingManagerPage() {
   const [error, setError] = useState("");
   const [etaClock, setEtaClock] = useState(Date.now());
   const [clearing, setClearing] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{ type: "delete"; id: string } | { type: "clear" } | null>(null);
   useEffect(() => {
     const timer = window.setInterval(() => setEtaClock(Date.now()), 10_000);
     return () => window.clearInterval(timer);
@@ -78,26 +79,26 @@ export default function TrainingManagerPage() {
   }
 
   async function deleteLog(id: string) {
-    if (!window.confirm("¿Borrar este registro del Training Manager? El modelo guardado no se eliminará.")) return;
     setBusy(id);
     try {
       const response = await apiFetch(`${API}/api/training/jobs/${id}`, { method: "DELETE" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo borrar el registro.");
       setJobs(current => current.filter(job => job.id !== id));
+      setConfirmAction(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al borrar el registro.");
     } finally { setBusy(null); }
   }
 
   async function clearHistory() {
-    if (!window.confirm("¿Borrar todos los registros completados, fallidos y cancelados? Los entrenamientos activos y los modelos guardados se conservarán.")) return;
     setClearing(true);
     try {
       const response = await apiFetch(`${API}/api/training/jobs`, { method: "DELETE" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo borrar el historial.");
       setJobs(current => current.filter(job => ["queued", "running", "paused"].includes(job.status)));
+      setConfirmAction(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al borrar el historial.");
     } finally { setClearing(false); }
@@ -118,7 +119,7 @@ export default function TrainingManagerPage() {
     </div>
     {error && <div className="manager-alert" role="alert">{error}</div>}
     <div className="route-panel manager-queue-panel">
-      <div className="training-panel-heading"><div><h2><Zap size={17}/> Cola de entrenamiento</h2><p>Los trabajos se guardan en la base de datos y se sincronizan con tu cuenta al registrarte.</p></div><div className="manager-actions"><button className="danger-action" onClick={clearHistory} disabled={clearing || !jobs.some(job => ["completed", "failed", "cancelled"].includes(job.status))}><Trash2 size={14}/>{clearing ? "Borrando…" : "Borrar historial"}</button><span className="engine-pill online"><i/> Worker</span></div></div>
+      <div className="training-panel-heading"><div><h2><Zap size={17}/> Cola de entrenamiento</h2><p>Los trabajos se guardan en la base de datos y se sincronizan con tu cuenta al registrarte.</p></div><div className="manager-actions"><button className="danger-action" onClick={() => setConfirmAction({ type: "clear" })} disabled={clearing || !jobs.some(job => ["completed", "failed", "cancelled"].includes(job.status))}><Trash2 size={14}/>{clearing ? "Borrando…" : "Borrar historial"}</button><span className="engine-pill online"><i/> Worker</span></div></div>
       {loading ? <div className="manager-empty">Conectando con el Training Manager…</div> : jobs.length === 0 ? <div className="manager-empty"><Cpu size={30}/><b>La cola está vacía</b><span>Cuando inicies un modelo desde Entrenamiento o Dataset Studio aparecerá aquí.</span><Link to="/training" className="open-trained-model">Crear un entrenamiento</Link></div> :
         <div className="manager-job-list">{jobs.map(job => <article className="manager-job" key={job.id}>
           <div className="manager-job-top"><div><b>{job.name}</b><small>{job.dataset} · {job.model} · {job.id.slice(0, 8)}{job.source === "text" ? " · Text Lab" : ""}</small></div><span className={`job-status ${job.status}`}>{labels[job.status]}</span></div>
@@ -130,7 +131,7 @@ export default function TrainingManagerPage() {
             {job.status === "paused" && <button className="secondary-action" disabled={busy === job.id} onClick={() => act(job.id, "resume")}><Play size={14}/> Reanudar</button>}
             {(job.status === "queued" || job.status === "running" || job.status === "paused") && <button className="danger-action" disabled={busy === job.id} onClick={() => act(job.id, "cancel")}><Square size={13}/> Cancelar</button>}
             {job.status === "completed" && <Link className="open-trained-model" to={`/models/${job.model_id}`}>Abrir modelo</Link>}
-            {["completed", "failed", "cancelled"].includes(job.status) && <button className="danger-action" disabled={busy === job.id} onClick={() => deleteLog(job.id)}><Trash2 size={13}/> Borrar log</button>}
+            {["completed", "failed", "cancelled"].includes(job.status) && <button className="danger-action" disabled={busy === job.id} onClick={() => setConfirmAction({ type: "delete", id: job.id })}><Trash2 size={13}/> Borrar log</button>}
           </div></div>
         </article>)}</div>}
     </div>
@@ -139,5 +140,13 @@ export default function TrainingManagerPage() {
       <article className="route-panel"><Database/><h3>Local Engine · Offline</h3><p>La aplicación instalable de Windows ejecutará PyTorch localmente, guardará checkpoints en disco y sincronizará resultados cuando vuelva Internet.</p><span className="engine-pill">Preparación de arquitectura</span></article>
     </div>
     <p className="training-footnote"><RefreshCw size={13}/> Cola actualizada cada 2,5 s · ETA recalculada cada 10 s · Checkpoint guardado al finalizar cada época · Entrenamientos MLP y Transformers de texto · Checkpoints por época.</p>
+    {confirmAction && <div className="nf-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setConfirmAction(null); }}>
+      <section className="nf-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="nf-confirm-title">
+        <div className="nf-confirm-icon"><Trash2 size={20}/></div>
+        <h2 id="nf-confirm-title">{confirmAction.type === "clear" ? "¿Borrar el historial?" : "¿Borrar este registro?"}</h2>
+        <p>{confirmAction.type === "clear" ? "Se eliminarán los registros completados, fallidos y cancelados. Los entrenamientos activos y los modelos guardados se conservarán." : "Se eliminará este registro del Training Manager. El modelo entrenado y sus pesos guardados no se eliminarán."}</p>
+        <div className="nf-confirm-actions"><button className="nf-modal-secondary" onClick={() => setConfirmAction(null)}>Cancelar</button><button className="nf-modal-danger" onClick={() => { const action=confirmAction; setConfirmAction(null); if(action.type==="clear") void clearHistory(); else void deleteLog(action.id); }}>Sí, borrar</button></div>
+      </section>
+    </div>}
   </section>;
 }
