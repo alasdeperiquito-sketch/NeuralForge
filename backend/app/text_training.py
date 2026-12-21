@@ -9,9 +9,11 @@ from datetime import datetime, timezone
 
 import psycopg
 import torch
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
+
+from .auth import require_user
 
 router = APIRouter(prefix="/api/text", tags=["text-lab"])
 torch.set_num_threads(1)
@@ -75,15 +77,15 @@ def public_job(row):
     }
 
 
-def create_text_job(payload: TextTrainRequest):
+def create_text_job(payload: TextTrainRequest, user_id: str):
     job_id, model_id = uuid.uuid4(), uuid.uuid4()
     config = payload.model_dump()
     with db() as conn, conn.cursor() as cur:
         cur.execute(
             """insert into public.neuralforge_training_jobs
-               (id, model_id, name, trainer_type, dataset, status, config, epochs)
-               values (%s,%s,%s,'text-transformer','text','queued',%s,%s) returning *""",
-            (job_id, model_id, payload.name, psycopg.types.json.Jsonb(config), payload.epochs),
+               (id, model_id, name, trainer_type, dataset, status, config, epochs, user_id)
+               values (%s,%s,%s,'text-transformer','text','queued',%s,%s,%s) returning *""",
+            (job_id, model_id, payload.name, psycopg.types.json.Jsonb(config), payload.epochs, user_id),
         )
         return public_job(cur.fetchone())
 
@@ -216,10 +218,10 @@ def train_claimed(row):
              "vocab_size":len(chars),"parameters":sum(p.numel() for p in model.parameters())}
     with db() as conn, conn.cursor() as cur:
         cur.execute(
-            """insert into public.neuralforge_models (id,name,model_type,architecture,weights,metrics)
-               values (%s,%s,'text-transformer',%s,%s,%s)""",
+            """insert into public.neuralforge_models (id,name,model_type,architecture,weights,metrics,user_id)
+               values (%s,%s,'text-transformer',%s,%s,%s,%s)""",
             (row["model_id"],cfg["name"],psycopg.types.json.Jsonb(architecture),weights.getvalue(),
-             psycopg.types.json.Jsonb(metrics))
+             psycopg.types.json.Jsonb(metrics),row["user_id"])
         )
     save_progress(row["id"],status="completed",progress=100,finished_at=datetime.now(timezone.utc))
 
@@ -251,7 +253,7 @@ def start_text_worker():
 
 
 @router.post("/train",status_code=202)
-async def train_text(payload: TextTrainRequest):
+async def train_text(payload: TextTrainRequest, user_id: str = Depends(require_user)):
     if payload.embedding_size % payload.attention_heads:
         raise HTTPException(status_code=422,detail="La dimensión de embeddings debe ser divisible por el número de cabezas.")
     if len(payload.text.strip()) < payload.block_size*5+10:
@@ -261,7 +263,7 @@ async def train_text(payload: TextTrainRequest):
             cur.execute("select id from public.neuralforge_training_jobs where trainer_type='text-transformer' and status in ('queued','running','paused') limit 1")
             if cur.fetchone():
                 raise HTTPException(status_code=409,detail="Ya hay un entrenamiento de texto activo.")
-        return create_text_job(payload)
+        return create_text_job(payload, user_id)
     except HTTPException:
         raise
     except Exception as exc:
@@ -269,16 +271,16 @@ async def train_text(payload: TextTrainRequest):
 
 
 @router.get("/jobs")
-async def list_text_jobs():
+async def list_text_jobs(user_id: str = Depends(require_user)):
     with db() as conn, conn.cursor() as cur:
-        cur.execute("select * from public.neuralforge_training_jobs where trainer_type='text-transformer' order by created_at desc limit 100")
+        cur.execute("select * from public.neuralforge_training_jobs where trainer_type='text-transformer' and user_id=%s order by created_at desc limit 100",(user_id,))
         return [public_job(row) for row in cur.fetchall()]
 
 
 @router.get("/jobs/{job_id}")
-async def get_text_job(job_id: str):
+async def get_text_job(job_id: str, user_id: str = Depends(require_user)):
     with db() as conn, conn.cursor() as cur:
-        cur.execute("select * from public.neuralforge_training_jobs where id=%s and trainer_type='text-transformer'",(job_id,))
+        cur.execute("select * from public.neuralforge_training_jobs where id=%s and trainer_type='text-transformer' and user_id=%s",(job_id,user_id))
         row=cur.fetchone()
     if not row:
         raise HTTPException(status_code=404,detail="Entrenamiento de texto no encontrado.")
@@ -286,12 +288,12 @@ async def get_text_job(job_id: str):
 
 
 @router.post("/jobs/{job_id}/generate")
-async def generate_text(job_id: str, payload: GenerateRequest):
+async def generate_text(job_id: str, payload: GenerateRequest, user_id: str = Depends(require_user)):
     with db() as conn, conn.cursor() as cur:
         cur.execute(
             """select j.status,m.id as model_id,m.architecture,m.weights,m.name
                from public.neuralforge_training_jobs j join public.neuralforge_models m on m.id=j.model_id
-               where j.id=%s and j.trainer_type='text-transformer'""",(job_id,)
+               where j.id=%s and j.trainer_type='text-transformer' and j.user_id=%s and m.user_id=%s""",(job_id,user_id,user_id)
         )
         row=cur.fetchone()
     if not row or row["status"]!="completed":
@@ -314,9 +316,9 @@ async def generate_text(job_id: str, payload: GenerateRequest):
 
 
 @router.post("/models/{model_id}/generate")
-async def generate_saved_text_model(model_id: str, payload: GenerateRequest):
+async def generate_saved_text_model(model_id: str, payload: GenerateRequest, user_id: str = Depends(require_user)):
     with db() as conn, conn.cursor() as cur:
-        cur.execute("select name, architecture, weights from public.neuralforge_models where id=%s and model_type='text-transformer'", (model_id,))
+        cur.execute("select name, architecture, weights from public.neuralforge_models where id=%s and model_type='text-transformer' and user_id=%s", (model_id,user_id))
         row=cur.fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Modelo de texto no encontrado.")
