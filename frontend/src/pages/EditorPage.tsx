@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Clipboard, Code2, Play, RotateCcw, Save, Square } from "lucide-react";
+import { Clipboard, Code2, Play, RotateCcw } from "lucide-react";
+import { getPreferences } from "../lib/preferences";
 
 const starterCode = `import torch
 import torch.nn as nn
@@ -26,18 +27,20 @@ export default function EditorPage() {
     try { return localStorage.getItem("neuralforge-python-draft") ?? starterCode; }
     catch { return starterCode; }
   });
+  const preferences = getPreferences();
   const [saved, setSaved] = useState(true);
   const [notice, setNotice] = useState("Borrador cargado");
   const lineCount = useMemo(() => source.split("\n").length, [source]);
 
   useEffect(() => {
+    if (!preferences.autosave) return;
     try {
       localStorage.setItem("neuralforge-python-draft", source);
       setSaved(true);
     } catch {
       setNotice("No se pudo guardar en este navegador");
     }
-  }, [source]);
+  }, [source, preferences.autosave]);
 
   async function copyCode() {
     try {
@@ -70,12 +73,13 @@ export default function EditorPage() {
         <div className="code-gutter" aria-hidden="true">{Array.from({length: lineCount}, (_, i) => <span key={i}>{i + 1}</span>)}</div>
         <textarea
           className="python-editor"
+          style={{ fontSize: preferences.editorFontSize, whiteSpace: preferences.editorWordWrap ? "pre-wrap" : "pre", overflowWrap: preferences.editorWordWrap ? "anywhere" : "normal" }}
           aria-label="Código Python"
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
           value={source}
-          onChange={event => { setSource(event.target.value); setSaved(false); setNotice("Borrador actualizado"); }}
+          onChange={event => { setSource(event.target.value); setSaved(preferences.autosave); setNotice(preferences.autosave ? "Borrador actualizado" : "Cambios sin guardar"); }}
         />
       </div>
       <div className="editor-meta"><span>Python 3 · UTF-8</span><span>{source.length} caracteres · {lineCount} líneas</span></div>
