@@ -1,3 +1,4 @@
+import { apiFetch } from "../lib/api";
 import { useCallback, useEffect, useState } from "react";
 import { Activity, CheckCircle2, CirclePause, Clock3, Cpu, Database, Play, RefreshCw, Square, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -41,7 +42,7 @@ export default function TrainingManagerPage() {
   }, []);
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch(`${API}/api/training/jobs`);
+      const response = await apiFetch(`${API}/api/training/jobs`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo cargar la cola.");
       const unifiedJobs: Job[] = data.map((job: Job) => ({
@@ -53,6 +54,7 @@ export default function TrainingManagerPage() {
       setJobs(unifiedJobs);
       setError("");
     } catch (err) {
+      setJobs([]);
       setError(err instanceof Error ? err.message : "Error de conexión con el motor.");
     } finally { setLoading(false); }
   }, []);
@@ -65,7 +67,7 @@ export default function TrainingManagerPage() {
   async function act(id: string, action: "pause" | "resume" | "cancel") {
     setBusy(id);
     try {
-      const response = await fetch(`${API}/api/training/jobs/${id}/${action}`, { method: "POST" });
+      const response = await apiFetch(`${API}/api/training/jobs/${id}/${action}`, { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo ejecutar la acción.");
       await refresh();
