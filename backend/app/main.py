@@ -2,6 +2,10 @@ import io
 import os
 import threading
 import uuid
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,6 +21,7 @@ from .api_access import router as api_access_router
 from .runtime import TORCH_TRAINING_LOCK
 
 torch.set_num_threads(1)
+torch.set_num_interop_threads(1)
 
 app = FastAPI(
     title="NeuralForge API",
@@ -143,7 +148,7 @@ def _train_demo_unlocked(job_id: str, model_id: str, epochs: int, user_id: str) 
             optimizer.step()
 
             model.eval()
-            with torch.no_grad():
+            with torch.inference_mode():
                 predictions = model(features).argmax(dim=1)
                 accuracy = (predictions == labels).float().mean().item()
 
@@ -389,7 +394,7 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest, user_id: str 
             raise HTTPException(status_code=422, detail=f"Este modelo necesita {expected_inputs} entradas.")
         if any(float(value) < -1 or float(value) > 1 for value in input_values):
             raise HTTPException(status_code=422, detail="Cada entrada debe estar entre -1 y 1.")
-        with torch.no_grad():
+        with torch.inference_mode():
             values = torch.tensor([input_values], dtype=torch.float32)
             linear_layers = [layer for layer in model if isinstance(layer, torch.nn.Linear)]
             activation_layers = [layer for layer in model if not isinstance(layer, torch.nn.Linear)]
