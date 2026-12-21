@@ -120,7 +120,7 @@ export default function CloudFilesPage() {
     </div>
 
     <div className="metric-grid">
-      <article className="metric-card"><FolderOpen/><span>Archivos guardados</span><strong>{loading ? "—" : files.length}</strong><small>Máximo 100 archivos en esta vista</small></article>
+      <article className="metric-card"><FolderOpen/><span>Archivos guardados</span><strong>{loading ? "—" : files.length}</strong><small>Hasta 100 por categoría</small></article>
       <article className="metric-card"><Cloud/><span>Espacio utilizado</span><strong>{loading ? "—" : formatSize(totalBytes)}</strong><small>Almacenamiento de tu cuenta</small></article>
       <article className="metric-card"><FileUp/><span>Límite por archivo</span><strong>50 MB</strong><small>Bucket privado con acceso por usuario</small></article>
     </div>
