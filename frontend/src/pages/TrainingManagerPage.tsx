@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 
 const API = "https://neuralforge-api-qtzm.onrender.com";
 type Job = {
-  id: string; model_id: string; name: string; model: string; dataset: string;
+  id: string; model_id: string; name: string; model: string; dataset: string; source?: "text";
   status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
   epochs: number; epoch: number; progress: number; loss: number | null;
   accuracy: number | null; rmse: number | null; error: string | null;
@@ -26,10 +26,21 @@ export default function TrainingManagerPage() {
   const [error, setError] = useState("");
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch(`${API}/api/training/jobs`);
+      const [response, textResponse] = await Promise.all([
+        fetch(`${API}/api/training/jobs`),
+        fetch(`${API}/api/text/jobs`),
+      ]);
       const data = await response.json();
+      const textData = await textResponse.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo cargar la cola.");
-      setJobs(data);
+      if (!textResponse.ok) throw new Error(textData.detail || "No se pudieron cargar los trabajos de Text Lab.");
+      const textJobs: Job[] = textData.map((job: any) => ({
+        id: job.id, model_id: "", name: job.name, model: "Transformer decoder-only", dataset: "Dataset de texto",
+        source: "text", status: job.status, epochs: job.epochs, epoch: job.epoch, progress: job.progress,
+        loss: job.loss, accuracy: null, rmse: null, error: job.error ?? null,
+        created_at: null, updated_at: null,
+      }));
+      setJobs([...textJobs, ...data].sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")));
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error de conexión con el motor.");
@@ -71,15 +82,16 @@ export default function TrainingManagerPage() {
       <div className="training-panel-heading"><div><h2><Zap size={17}/> Cola de entrenamiento</h2><p>Los trabajos se guardan en la base de datos y sobreviven a reinicios del backend.</p></div><span className="engine-pill online"><i/> Worker</span></div>
       {loading ? <div className="manager-empty">Conectando con el Training Manager…</div> : jobs.length === 0 ? <div className="manager-empty"><Cpu size={30}/><b>La cola está vacía</b><span>Cuando inicies un modelo desde Entrenamiento o Dataset Studio aparecerá aquí.</span><Link to="/training" className="open-trained-model">Crear un entrenamiento</Link></div> :
         <div className="manager-job-list">{jobs.map(job => <article className="manager-job" key={job.id}>
-          <div className="manager-job-top"><div><b>{job.name}</b><small>{job.dataset} · {job.model} · {job.id.slice(0, 8)}</small></div><span className={`job-status ${job.status}`}>{labels[job.status]}</span></div>
+          <div className="manager-job-top"><div><b>{job.name}</b><small>{job.dataset} · {job.model} · {job.id.slice(0, 8)}{job.source === "text" ? " · Text Lab" : ""}</small></div><span className={`job-status ${job.status}`}>{labels[job.status]}</span></div>
           <div className="training-progress-track"><div style={{ width: `${job.progress}%` }}/></div>
           <div className="manager-job-meta"><span>{job.progress}% · Época {job.epoch}/{job.epochs}</span><span>{job.loss == null ? "Loss —" : `Loss ${job.loss}`}{job.accuracy != null ? ` · Accuracy ${job.accuracy}%` : job.rmse != null ? ` · RMSE ${job.rmse}` : ""}</span></div>
           {job.error && <p className="training-error">{job.error}</p>}
           <div className="manager-job-bottom"><small>Creado: {when(job.created_at)}</small><div className="manager-actions">
-            {job.status === "running" && <button className="secondary-action" disabled={busy === job.id} onClick={() => act(job.id, "pause")}><CirclePause size={14}/> Pausar</button>}
-            {job.status === "paused" && <button className="secondary-action" disabled={busy === job.id} onClick={() => act(job.id, "resume")}><Play size={14}/> Reanudar</button>}
-            {(job.status === "queued" || job.status === "running" || job.status === "paused") && <button className="danger-action" disabled={busy === job.id} onClick={() => act(job.id, "cancel")}><Square size={13}/> Cancelar</button>}
-            {job.status === "completed" && <Link className="open-trained-model" to={`/models/${job.model_id}`}>Abrir modelo</Link>}
+            {job.source !== "text" && job.status === "running" && <button className="secondary-action" disabled={busy === job.id} onClick={() => act(job.id, "pause")}><CirclePause size={14}/> Pausar</button>}
+            {job.source !== "text" && job.status === "paused" && <button className="secondary-action" disabled={busy === job.id} onClick={() => act(job.id, "resume")}><Play size={14}/> Reanudar</button>}
+            {job.source !== "text" && (job.status === "queued" || job.status === "running" || job.status === "paused") && <button className="danger-action" disabled={busy === job.id} onClick={() => act(job.id, "cancel")}><Square size={13}/> Cancelar</button>}
+            {job.source === "text" && <small>Control de este trabajo desde Text Lab</small>}
+            {job.source !== "text" && job.status === "completed" && <Link className="open-trained-model" to={`/models/${job.model_id}`}>Abrir modelo</Link>}
           </div></div>
         </article>)}</div>}
     </div>
