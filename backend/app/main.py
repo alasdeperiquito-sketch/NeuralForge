@@ -32,7 +32,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
@@ -273,6 +273,20 @@ async def get_model(model_id: uuid.UUID):
         "metrics": row[4],
         "created_at": row[5].isoformat(),
     }
+
+
+@app.delete("/api/models/{model_id}")
+async def delete_model(model_id: uuid.UUID):
+    with database_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "delete from public.neuralforge_models where id = %s returning id",
+                (model_id,),
+            )
+            deleted = cursor.fetchone()
+    if deleted is None:
+        raise HTTPException(status_code=404, detail="Modelo no encontrado.")
+    return {"deleted": True, "model_id": str(deleted[0])}
 
 
 @app.post("/api/models/{model_id}/predict")
