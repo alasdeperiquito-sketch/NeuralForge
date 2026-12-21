@@ -318,10 +318,15 @@ async def import_model(payload: ImportModelRequest, user_id: str = Depends(requi
         if len(raw) > 20 * 1024 * 1024:
             raise ValueError("El archivo supera 20 MB.")
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
-            if set(zf.namelist()) != {"model.json", "weights.pt"}:
+            infos = zf.infolist()
+            if len(infos) != 2 or {item.filename for item in infos} != {"model.json", "weights.pt"}:
                 raise ValueError("El archivo no tiene el formato NeuralForge esperado.")
+            if any(item.file_size > 20 * 1024 * 1024 for item in infos):
+                raise ValueError("El contenido descomprimido supera 20 MB.")
             metadata = json.loads(zf.read("model.json"))
             weights = zf.read("weights.pt")
+        if len(weights) > 20 * 1024 * 1024:
+            raise ValueError("Los pesos superan 20 MB.")
         if metadata.get("format") != "neuralforge-model-v1":
             raise ValueError("Versión de archivo no compatible.")
         model_type = metadata.get("model_type")
@@ -329,18 +334,40 @@ async def import_model(payload: ImportModelRequest, user_id: str = Depends(requi
             raise ValueError("Tipo de modelo no compatible.")
         if model_type == "text-transformer":
             arch = metadata.get("architecture") or {}
-            model = CharTransformer(len(arch["chars"]), int(arch["block_size"]),
-                int(arch["embedding_size"]), int(arch["attention_heads"]), int(arch["layers"]))
+            chars = arch.get("chars")
+            block_size = int(arch.get("block_size", 0))
+            embedding_size = int(arch.get("embedding_size", 0))
+            heads = int(arch.get("attention_heads", 0))
+            layers = int(arch.get("layers", 0))
+            if not isinstance(chars, list) or not 2 <= len(chars) <= 256:
+                raise ValueError("Vocabulario no válido.")
+            if not 16 <= block_size <= 128 or not 32 <= embedding_size <= 128:
+                raise ValueError("Dimensiones del transformer fuera de los límites permitidos.")
+            if not 1 <= heads <= 8 or embedding_size % heads or not 1 <= layers <= 4:
+                raise ValueError("Configuración de atención no válida.")
+            model = CharTransformer(len(chars), block_size, embedding_size, heads, layers)
             model.load_state_dict(torch.load(io.BytesIO(weights), map_location="cpu", weights_only=True))
         else:
             arch = metadata.get("architecture") or {}
             if model_type == "mlp-circles":
-                from .main import build_mlp
-                model = build_mlp()
+                model = torch.nn.Sequential(
+                    torch.nn.Linear(2, 32), torch.nn.ReLU(),
+                    torch.nn.Linear(32, 32), torch.nn.ReLU(),
+                    torch.nn.Linear(32, 2),
+                )
             else:
-                model, _ = build_network(arch.get("hidden_layers", [16,16]),
-                    arch.get("activation", "relu"), arch.get("task", "classification"),
-                    int(arch.get("input_features", 2)), arch.get("output_features"))
+                hidden = arch.get("hidden_layers", [16, 16])
+                activation = arch.get("activation", "relu")
+                task = arch.get("task", "classification")
+                inputs = int(arch.get("input_features", 2))
+                outputs = int(arch.get("output_features", 2))
+                if not isinstance(hidden, list) or not 1 <= len(hidden) <= 4 or any(not isinstance(v, int) or not 1 <= v <= 256 for v in hidden):
+                    raise ValueError("Capas ocultas fuera de los límites permitidos.")
+                if activation not in {"relu", "tanh", "sigmoid", "leaky_relu"} or task not in {"classification", "regression"}:
+                    raise ValueError("Configuración MLP no válida.")
+                if not 1 <= inputs <= 16 or not 1 <= outputs <= 10:
+                    raise ValueError("Dimensiones MLP fuera de los límites permitidos.")
+                model, _ = build_network(hidden, activation, task, inputs, outputs)
             model.load_state_dict(torch.load(io.BytesIO(weights), map_location="cpu", weights_only=True))
     except HTTPException:
         raise
