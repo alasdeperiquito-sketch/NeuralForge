@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Heart, MessageCircle, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Trash2, Users, X } from "lucide-react";
+import { AlertTriangle, Heart, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Trash2, Users, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthContext";
