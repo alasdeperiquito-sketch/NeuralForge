@@ -11,6 +11,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from .custom_training import build_network, router as custom_training_router, start_training_worker
+from .text_training import router as text_training_router
 
 torch.set_num_threads(1)
 
@@ -39,6 +40,7 @@ app.add_middleware(
 jobs: dict[str, dict[str, Any]] = {}
 jobs_lock = threading.Lock()
 app.include_router(custom_training_router)
+app.include_router(text_training_router)
 
 
 @app.on_event('startup')
