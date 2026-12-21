@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 
 type CloudFile = {
   name: string;
+  bucket: "neuralforge-files" | "user-datasets";
   id: string | null;
   created_at?: string;
   updated_at?: string;
@@ -22,6 +23,7 @@ const formatSize = (bytes: number) => bytes < 1024
 const formatDate = (value?: string) => value
   ? new Date(value).toLocaleString(undefined, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
   : "Fecha no disponible";
+const displayName = (file: CloudFile) => file.bucket === "user-datasets" && file.name.length > 37 ? file.name.slice(37) : file.name.replace(/^[0-9]+-[0-9]+-/, "");
 const safeFileName = (name: string) => name.normalize("NFKC").replaceAll("/", "_").replaceAll("\\", "_").replaceAll(String.fromCharCode(0), "").trim().slice(0, 150) || "archivo";
 
 export default function CloudFilesPage() {
@@ -40,12 +42,14 @@ export default function CloudFilesPage() {
     if (!supabase || !user) { setFiles([]); setLoading(false); return; }
     setLoading(true);
     setError("");
-    const { data, error: listError } = await supabase.storage.from(BUCKET).list(user.id, {
-      limit: 100,
-      sortBy: { column: "created_at", order: "desc" }
-    });
-    if (listError) setError("No se pudieron cargar tus archivos: " + listError.message);
-    else setFiles((data ?? []).filter(item => item.id !== null) as CloudFile[]);
+    const [generalResult, datasetResult] = await Promise.all([
+      supabase.storage.from(BUCKET).list(user.id, { limit: 100, sortBy: { column: "created_at", order: "desc" } }),
+      supabase.storage.from("user-datasets").list(user.id, { limit: 100, sortBy: { column: "created_at", order: "desc" } })
+    ]);
+    if (generalResult.error || datasetResult.error) setError("No se pudieron cargar todos los archivos: " + (generalResult.error?.message ?? datasetResult.error?.message));
+    const generalFiles = (generalResult.data ?? []).filter(item => item.id !== null).map(item => ({ ...item, bucket: BUCKET as const }));
+    const datasetFiles = (datasetResult.data ?? []).filter(item => item.id !== null).map(item => ({ ...item, bucket: "user-datasets" as const }));
+    setFiles([...generalFiles, ...datasetFiles].sort((a,b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime()) as CloudFile[]);
     setLoading(false);
   }, [user?.id]);
 
@@ -82,7 +86,7 @@ export default function CloudFilesPage() {
     if (!supabase || !user) return;
     setError(""); setMessage("");
     const path = user.id + "/" + file.name;
-    const { data, error: downloadError } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60, { download: file.name });
+    const { data, error: downloadError } = await supabase.storage.from(file.bucket).createSignedUrl(path, 60, { download: displayName(file) });
     if (downloadError || !data?.signedUrl) {
       setError("No se pudo preparar la descarga: " + (downloadError?.message ?? "URL no disponible."));
       return;
@@ -93,7 +97,7 @@ export default function CloudFilesPage() {
   async function deleteFile() {
     if (!supabase || !user || !confirmDelete) return;
     setDeleting(true); setError(""); setMessage("");
-    const { error: removeError } = await supabase.storage.from(BUCKET).remove([user.id + "/" + confirmDelete.name]);
+    const { error: removeError } = await supabase.storage.from(confirmDelete.bucket).remove([user.id + "/" + confirmDelete.name]);
     if (removeError) setError("No se pudo eliminar el archivo: " + removeError.message);
     else {
       setMessage("Archivo eliminado de tu nube.");
@@ -147,7 +151,7 @@ export default function CloudFilesPage() {
           const Icon = mime.startsWith("image/") ? FileImage : mime.startsWith("text/") || mime.includes("json") || mime.includes("csv") ? FileText : File;
           return <div className="resource-row" key={file.name} style={{gap:12,flexWrap:"wrap"}}>
             <Icon size={20} color="#bca5f4"/>
-            <div style={{flex:1,minWidth:160,overflow:"hidden"}}><b style={{display:"block",overflowWrap:"anywhere"}}>{file.name.replace(/^[0-9]+-[0-9]+-/, "")}</b><small>{formatSize(Number(file.metadata?.size ?? 0))} · {mime || "Tipo desconocido"} · {formatDate(file.created_at)}</small></div>
+            <div style={{flex:1,minWidth:160,overflow:"hidden"}}><b style={{display:"block",overflowWrap:"anywhere"}}>{displayName(file)}</b><small>{file.bucket === "user-datasets" ? "Dataset · " : "Archivo · "}{formatSize(Number(file.metadata?.size ?? 0))} · {mime || "Tipo desconocido"} · {formatDate(file.created_at)}</small></div>
             <button className="models-refresh" title="Descargar" aria-label={"Descargar "+file.name} onClick={() => void downloadFile(file)}><ArrowDownToLine size={14}/></button>
             <button className="models-refresh" title="Eliminar" aria-label={"Eliminar "+file.name} onClick={() => setConfirmDelete(file)}><Trash2 size={14}/></button>
           </div>;
@@ -164,7 +168,7 @@ export default function CloudFilesPage() {
       <section className="nf-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="nf-cloud-delete-title">
         <div className="nf-confirm-icon"><Trash2 size={20}/></div>
         <h2 id="nf-cloud-delete-title">¿Eliminar este archivo?</h2>
-        <p>Se eliminará «{confirmDelete.name.replace(/^[0-9]+-[0-9]+-/, "")}» de tu almacenamiento privado. Esta acción no se puede deshacer.</p>
+        <p>Se eliminará «{displayName(confirmDelete)}» de tu almacenamiento privado. Esta acción no se puede deshacer.</p>
         <div className="nf-confirm-actions"><button className="nf-modal-secondary" disabled={deleting} onClick={() => setConfirmDelete(null)}><X size={14}/> Cancelar</button><button className="nf-modal-danger" disabled={deleting} onClick={() => void deleteFile()}>{deleting ? "Eliminando…" : "Sí, eliminar"}</button></div>
       </section>
     </div>}
