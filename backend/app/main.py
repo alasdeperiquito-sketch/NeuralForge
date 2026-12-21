@@ -328,7 +328,7 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest):
                     current = activation_layers[index](current)
                 activations.append(current[0].tolist())
             output = current
-            display_sizes = [min(len(layer_values), 12) for layer_values in activations]
+            display_sizes = [min(len(layer_values), 16) for layer_values in activations]
             display_activations = [[round(float(value), 5) for value in layer_values[:display_sizes[index]]] for index, layer_values in enumerate(activations)]
             connections = []
             for index, linear in enumerate(linear_layers):
