@@ -143,12 +143,16 @@ def train_claimed(row):
     model = CharTransformer(len(chars), block, cfg["embedding_size"], cfg["attention_heads"], cfg["layers"])
     optimizer = torch.optim.AdamW(model.parameters(), lr=cfg["learning_rate"])
     start_epoch = 0
+    last_loss = None
+    last_val_loss = None
     checkpoint = row.get("checkpoint")
     if checkpoint:
         saved = torch.load(io.BytesIO(checkpoint), map_location="cpu", weights_only=False)
         model.load_state_dict(saved["model"])
         optimizer.load_state_dict(saved["optimizer"])
         start_epoch = int(saved["epoch"])
+        last_loss = saved.get("loss")
+        last_val_loss = saved.get("validation_loss")
 
     def batch(source):
         max_start = len(source)-block-1
@@ -176,13 +180,30 @@ def train_claimed(row):
         with torch.no_grad():
             vx,vy=batch(val_data)
             val_loss=float(torch.nn.functional.cross_entropy(model(vx).reshape(-1,len(chars)),vy.reshape(-1)).item())
+        last_loss = round(total/10, 5)
+        last_val_loss = round(val_loss, 5)
         buf=io.BytesIO()
-        torch.save({"model":model.state_dict(),"optimizer":optimizer.state_dict(),"epoch":epoch+1},buf)
+        torch.save({"model":model.state_dict(),"optimizer":optimizer.state_dict(),"epoch":epoch+1,
+                    "loss":last_loss,"validation_loss":last_val_loss},buf)
         save_progress(row["id"], epoch=epoch+1, progress=round((epoch+1)/cfg["epochs"]*100),
-                      loss=round(total/10,5), checkpoint=buf.getvalue())
+                      loss=last_loss, checkpoint=buf.getvalue())
 
     if current_status(row["id"]) != "running":
         return
+
+    # Older checkpoints (including completed runs that failed only while saving
+    # the model row) do not contain loss values. Recompute metrics without retraining.
+    if last_loss is None or last_val_loss is None:
+        model.eval()
+        with torch.no_grad():
+            tx, ty = batch(train_data)
+            vx, vy = batch(val_data)
+            last_loss = float(torch.nn.functional.cross_entropy(
+                model(tx).reshape(-1, len(chars)), ty.reshape(-1)
+            ).item())
+            last_val_loss = float(torch.nn.functional.cross_entropy(
+                model(vx).reshape(-1, len(chars)), vy.reshape(-1)
+            ).item())
     architecture = {
         "family":"Transformer decoder-only","task":"text-generation","tokenizer":"character",
         "chars":chars,"vocab_size":len(chars),"block_size":block,
@@ -191,7 +212,7 @@ def train_claimed(row):
     }
     weights=io.BytesIO()
     torch.save(model.state_dict(),weights)
-    metrics={"epochs":cfg["epochs"],"loss":round(total/10,5),"validation_loss":round(val_loss,5),
+    metrics={"epochs":cfg["epochs"],"loss":round(last_loss,5),"validation_loss":round(last_val_loss,5),
              "vocab_size":len(chars),"parameters":sum(p.numel() for p in model.parameters())}
     with db() as conn, conn.cursor() as cur:
         cur.execute(
