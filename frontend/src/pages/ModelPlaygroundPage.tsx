@@ -41,6 +41,9 @@ export default function ModelPlaygroundPage() {
  const [inputValues,setInputValues]=useState<string[]>(["0.2","0.2"]);
  const [prediction,setPrediction]=useState<Prediction|null>(null);
  const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState("");
+ const [textPrompt,setTextPrompt]=useState("La inteligencia artificial");
+ const [textOutput,setTextOutput]=useState("");
+ const [textBusy,setTextBusy]=useState(false);
  useEffect(()=>{let cancelled=false;fetch(API+"/api/models/"+modelId).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se encontró el modelo.");if(!cancelled)setModel(d);}).catch(e=>{if(!cancelled)setError(e instanceof Error?e.message:"Error de conexión.");}).finally(()=>{if(!cancelled)setLoading(false);});return()=>{cancelled=true;};},[modelId]);
  async function generateSavedTextModel(){setTextBusy(true);setError("");setTextOutput("");try{const r=await fetch(API+"/api/text/models/"+modelId+"/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:textPrompt,max_new_tokens:200})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se pudo generar texto.");setTextOutput(d.text);}catch(e){setError(e instanceof Error?e.message:"Error de generación.");}finally{setTextBusy(false);}}
  async function runPrediction(event?:React.FormEvent){event?.preventDefault();setBusy(true);setError("");try{const r=await fetch(API+"/api/models/"+modelId+"/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({inputs:inputValues.map(Number)})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se pudo realizar la predicción.");setPrediction(d);}catch(e){setError(e instanceof Error?e.message:"Error de conexión.");}finally{setBusy(false);}}
