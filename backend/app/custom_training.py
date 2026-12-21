@@ -251,3 +251,108 @@ async def get_custom_training(job_id: str):
         if job is None:
             raise HTTPException(status_code=404, detail="Entrenamiento no encontrado.")
         return dict(job)
+
+
+class UploadedTrainingRequest(BaseModel):
+    name: str = Field(default="Modelo de mi dataset", min_length=1, max_length=80)
+    features: list[list[float]] = Field(min_length=2, max_length=10000)
+    targets: list[float] = Field(min_length=2, max_length=10000)
+    input_features: int = Field(ge=1, le=16)
+    task: Literal["classification", "regression"]
+    class_labels: list[str] = Field(default=[], max_length=10)
+    hidden_layers: list[int] = Field(default=[32, 16], min_length=1, max_length=4)
+    activation: Literal["relu", "tanh", "sigmoid", "leaky_relu"] = "relu"
+    optimizer: Literal["adam", "sgd"] = "adam"
+    epochs: int = Field(default=40, ge=1, le=200)
+    learning_rate: float = Field(default=0.01, ge=0.0001, le=0.1)
+
+
+def run_uploaded_training(job_id: str, model_id: str, payload: UploadedTrainingRequest):
+    try:
+        features = torch.tensor(payload.features, dtype=torch.float32)
+        if features.ndim != 2 or features.shape[1] != payload.input_features:
+            raise ValueError("El número de columnas de entrada no coincide.")
+        if len(payload.targets) != len(payload.features):
+            raise ValueError("Cada fila necesita una etiqueta objetivo.")
+        if not torch.isfinite(features).all():
+            raise ValueError("El dataset contiene valores no válidos.")
+        if payload.task == "classification":
+            labels = torch.tensor(payload.targets, dtype=torch.long)
+            if not payload.class_labels or len(payload.class_labels) < 2 or len(payload.class_labels) > 10:
+                raise ValueError("La clasificación necesita entre 2 y 10 categorías.")
+            if labels.min().item() < 0 or labels.max().item() >= len(payload.class_labels):
+                raise ValueError("Hay etiquetas fuera del rango de categorías.")
+            output_features = len(payload.class_labels)
+            task = "classification"
+        else:
+            labels = torch.tensor(payload.targets, dtype=torch.float32).reshape(-1, 1)
+            output_features = 1
+            task = "regression"
+        model, sizes = build_network(payload.hidden_layers, payload.activation, task, payload.input_features, output_features)
+        optimizer_class = torch.optim.Adam if payload.optimizer == "adam" else torch.optim.SGD
+        optimizer = optimizer_class(model.parameters(), lr=payload.learning_rate)
+        loss_fn = torch.nn.MSELoss() if task == "regression" else torch.nn.CrossEntropyLoss()
+        with jobs_lock:
+            custom_jobs[job_id]["status"] = "running"
+        for epoch in range(payload.epochs):
+            model.train()
+            optimizer.zero_grad()
+            output = model(features)
+            loss = loss_fn(output, labels if task == "classification" else labels)
+            loss.backward()
+            optimizer.step()
+            model.eval()
+            with torch.no_grad():
+                output = model(features)
+                metric = float(torch.sqrt(torch.mean((output - labels) ** 2)).item()) if task == "regression" else float((output.argmax(dim=1) == labels).float().mean().item() * 100)
+                snapshot = network_snapshot(model, features, sizes)
+            with jobs_lock:
+                custom_jobs[job_id].update({
+                    "epoch": epoch + 1, "progress": round((epoch + 1) / payload.epochs * 100),
+                    "loss": round(float(loss.item()), 6),
+                    "accuracy": round(metric, 2) if task == "classification" else None,
+                    "rmse": round(metric, 5) if task == "regression" else None,
+                    "network": snapshot,
+                })
+        architecture = {
+            "input_features": payload.input_features, "hidden_layers": payload.hidden_layers,
+            "activation": payload.activation, "output_features": output_features, "layers": sizes,
+            "dataset": "uploaded", "task": task,
+            "class_labels": payload.class_labels if task == "classification" else ["Valor"],
+            "optimizer": payload.optimizer, "learning_rate": payload.learning_rate,
+        }
+        metrics = {
+            "epochs": payload.epochs, "loss": round(float(loss.item()), 6),
+            "accuracy": round(metric, 2) if task == "classification" else None,
+            "rmse": round(metric, 5) if task == "regression" else None,
+        }
+        save_custom_model(model_id, payload.name, model, architecture, metrics)
+        with jobs_lock:
+            custom_jobs[job_id].update({"status": "completed", "model_id": model_id, "finished_at": datetime.now(timezone.utc).isoformat()})
+    except Exception as exc:
+        with jobs_lock:
+            custom_jobs[job_id].update({"status": "failed", "error": str(exc)[:300], "finished_at": datetime.now(timezone.utc).isoformat()})
+
+
+@router.post("/api/training/uploaded-runs", status_code=202)
+async def create_uploaded_training(payload: UploadedTrainingRequest):
+    if not os.getenv("DATABASE_URL"):
+        raise HTTPException(status_code=503, detail="Configura DATABASE_URL para guardar los modelos.")
+    if any(width < 2 or width > 64 for width in payload.hidden_layers):
+        raise HTTPException(status_code=422, detail="Cada capa oculta debe tener entre 2 y 64 neuronas.")
+    if any(len(row) != payload.input_features for row in payload.features):
+        raise HTTPException(status_code=422, detail="Todas las filas deben tener el mismo número de entradas.")
+    if len(payload.features) != len(payload.targets):
+        raise HTTPException(status_code=422, detail="El número de etiquetas no coincide con las filas.")
+    with jobs_lock:
+        if any(job["status"] in ("queued", "running") for job in custom_jobs.values()):
+            raise HTTPException(status_code=409, detail="Ya hay un entrenamiento personalizado en curso.")
+        job_id, model_id = str(uuid.uuid4()), str(uuid.uuid4())
+        custom_jobs[job_id] = {
+            "id": job_id, "model_id": model_id, "name": payload.name, "model": "mlp-custom",
+            "dataset": "uploaded", "status": "queued", "epochs": payload.epochs, "epoch": 0,
+            "progress": 0, "loss": None, "accuracy": None, "rmse": None, "network": None,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    threading.Thread(target=run_uploaded_training, args=(job_id, model_id, payload), daemon=True).start()
+    return custom_jobs[job_id]
