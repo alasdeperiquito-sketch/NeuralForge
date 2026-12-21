@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { Activity, Cpu, Gauge, Play, RefreshCw } from "lucide-react";
+import { Activity, Cpu, Gauge, Play, RefreshCw, BrainCircuit } from "lucide-react";
+import { Link } from "react-router-dom";
 
 const API = "https://neuralforge-api-qtzm.onrender.com";
 
 type Job = {
   id: string;
+  model_id?: string;
   status: "queued" | "running" | "completed" | "failed";
   model: string;
   epochs: number;
@@ -106,6 +108,7 @@ export default function TrainingPage() {
         <div className="training-progress-label"><span>{job.progress}% completado</span><span>{job.epoch}/{job.epochs} épocas</span></div>
         <div className="training-result-grid"><div><small>Loss</small><strong>{job.loss ?? "—"}</strong></div><div><small>Accuracy</small><strong>{job.accuracy != null ? `${job.accuracy}%` : "—"}</strong></div><div><small>Dispositivo</small><strong>CPU</strong></div></div>
         {job.status === "failed" && <p className="training-error">{job.error}</p>}
+        {job.status === "completed" && job.model_id && <Link className="open-trained-model" to={`/models/${job.model_id}`}><BrainCircuit size={15}/> Abrir y probar modelo</Link>}
       </div>}
       <div className="training-footnote"><RefreshCw size={13}/> Demo controlada con PyTorch · Dataset sintético · Sin ejecución de código arbitrario.</div>
     </section>
