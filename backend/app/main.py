@@ -47,8 +47,9 @@ class TrainingRequest(BaseModel):
 
 
 class PredictionRequest(BaseModel):
-    x: float = Field(ge=-1, le=1)
-    y: float = Field(ge=-1, le=1)
+    inputs: list[float] | None = None
+    x: float | None = Field(default=None, ge=-1, le=1)
+    y: float | None = Field(default=None, ge=-1, le=1)
 
 
 def database_connection():
@@ -294,6 +295,8 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest):
                 architecture.get("hidden_layers", [16, 16]),
                 architecture.get("activation", "relu"),
                 task,
+                architecture.get("input_features", 2),
+                architecture.get("output_features"),
             )
         elif row[0] == "mlp-circles":
             architecture = {"task": "classification", "class_labels": ["Dentro", "Fuera"]}
@@ -305,8 +308,16 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest):
         state = torch.load(io.BytesIO(bytes(row[1])), map_location="cpu", weights_only=True)
         model.load_state_dict(state)
         model.eval()
+        input_values = payload.inputs if payload.inputs is not None else [payload.x, payload.y]
+        if any(value is None for value in input_values):
+            raise HTTPException(status_code=422, detail="Debes indicar todos los valores de entrada.")
+        expected_inputs = int(architecture.get("input_features", 2))
+        if len(input_values) != expected_inputs:
+            raise HTTPException(status_code=422, detail=f"Este modelo necesita {expected_inputs} entradas.")
+        if any(float(value) < -1 or float(value) > 1 for value in input_values):
+            raise HTTPException(status_code=422, detail="Cada entrada debe estar entre -1 y 1.")
         with torch.no_grad():
-            values = torch.tensor([[payload.x, payload.y]], dtype=torch.float32)
+            values = torch.tensor([input_values], dtype=torch.float32)
             linear_layers = [layer for layer in model if isinstance(layer, torch.nn.Linear)]
             activation_layers = [layer for layer in model if not isinstance(layer, torch.nn.Linear)]
             current = values
@@ -329,7 +340,8 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest):
                 connections.append(edges)
             network = {"layer_sizes": display_sizes, "activations": display_activations, "connections": connections}
             if task == "regression":
-                return {"model_id": str(model_id), "input": {"x": payload.x, "y": payload.y}, "task": "regression", "predicted_value": round(float(output[0, 0]), 6), "network": network}
+                predicted_values = [round(float(value), 6) for value in output[0].tolist()]
+                return {"model_id": str(model_id), "input": {"values": input_values}, "task": "regression", "predicted_value": predicted_values[0], "predicted_values": predicted_values, "network": network}
             probabilities = torch.softmax(output, dim=1)[0].tolist()
             network["activations"][-1] = [round(float(value), 5) for value in probabilities[:display_sizes[-1]]]
     except HTTPException:
@@ -341,7 +353,7 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest):
     predicted_index = int(max(range(len(probabilities)), key=lambda index: probabilities[index]))
     return {
         "model_id": str(model_id),
-        "input": {"x": payload.x, "y": payload.y},
+        "input": {"values": input_values},
         "task": "classification",
         "predicted_class": labels[predicted_index],
         "predicted_index": predicted_index,
