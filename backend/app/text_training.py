@@ -177,7 +177,7 @@ def train_claimed(row):
             val_loss=float(torch.nn.functional.cross_entropy(model(vx).reshape(-1,len(chars)),vy.reshape(-1)).item())
         buf=io.BytesIO()
         torch.save({"model":model.state_dict(),"optimizer":optimizer.state_dict(),"epoch":epoch+1},buf)
-        save_progress(row["id"], epoch=epoch+1, progress=round((epoch+1)/cfg["epochs"]*100,1),
+        save_progress(row["id"], epoch=epoch+1, progress=round((epoch+1)/cfg["epochs"]*100),
                       loss=round(total/10,5), checkpoint=buf.getvalue())
 
     if current_status(row["id"]) != "running":
