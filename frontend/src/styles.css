@@ -305,3 +305,7 @@
  .community-compose-footer{align-items:flex-start;flex-direction:column}
  .community-compose-footer .primary-action{align-self:stretch;justify-content:center}
 }
+
+.workspace-cloud-card p{max-width:900px;line-height:1.75}
+.workspace-cloud-link{display:inline-flex;align-items:center;gap:7px;margin-top:3px;color:#d0baff;text-decoration:none;font-size:11px;font-weight:650}
+.workspace-cloud-link:hover{text-decoration:underline}
