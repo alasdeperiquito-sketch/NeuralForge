@@ -105,3 +105,5 @@
 .neural-live-svg .neuron-lit:nth-child(odd) { animation: neuronPulse 1.8s ease-in-out infinite alternate; }
 .neural-live-svg .neuron-idle { opacity:.62; }
 @keyframes neuronPulse { from { opacity:.78; } to { opacity:1; } }
+
+.nf-account-link{display:inline-flex;align-items:center;gap:8px;color:#c9c5d6;text-decoration:none;margin-left:10px;font-size:11px}.nf-account-link:hover{color:#d8c6ff}
