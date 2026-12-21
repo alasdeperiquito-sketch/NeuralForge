@@ -6,7 +6,7 @@ const API = "https://neuralforge-api-qtzm.onrender.com";
 type NetworkData = { layer_sizes:number[]; activations:number[][]; connections:Array<Array<{from:number;to:number;weight:number}>> };
 type ModelInfo = {
  id:string; name:string; model_type:string;
- architecture:{layers?:number[]|Array<{type:string;in_features?:number;out_features?:number}>;input_features?:number;output_features?:number;hidden_layers?:number[];activation?:string;dataset?:string;task?:string;class_labels?:string[]};
+ architecture:{layers?:number|number[]|Array<{type:string;in_features?:number;out_features?:number}>;input_features?:number;output_features?:number;hidden_layers?:number[];activation?:string;dataset?:string;task?:string;class_labels?:string[];embedding_size?:number;vocab_size?:number;block_size?:number;attention_heads?:number};
  metrics:{epochs?:number;loss?:number;validation_loss?:number;accuracy?:number|null;rmse?:number|null}; created_at:string;
 };
 type Prediction = {task?:string;predicted_class?:string;predicted_value?:number;predicted_values?:number[];probabilities?:Array<{label:string;probability:number}>;input:{values:number[]};network?:NetworkData};
