@@ -7,7 +7,7 @@ type NetworkData = { layer_sizes:number[]; activations:number[][]; connections:A
 type ModelInfo = {
  id:string; name:string; model_type:string;
  architecture:{layers?:number[]|Array<{type:string;in_features?:number;out_features?:number}>;input_features?:number;output_features?:number;hidden_layers?:number[];activation?:string;dataset?:string;task?:string;class_labels?:string[]};
- metrics:{epochs?:number;loss?:number;accuracy?:number|null;rmse?:number|null}; created_at:string;
+ metrics:{epochs?:number;loss?:number;validation_loss?:number;accuracy?:number|null;rmse?:number|null}; created_at:string;
 };
 type Prediction = {task?:string;predicted_class?:string;predicted_value?:number;predicted_values?:number[];probabilities?:Array<{label:string;probability:number}>;input:{values:number[]};network?:NetworkData};
 const datasetNames:Record<string,string>={xor:"XOR · Patrones lógicos",circles:"Círculos · Clasificación espacial",spiral:"Espirales · Patrones complejos",regression:"Regresión · Predicción de valores","synthetic-circles":"Círculos · Demo"};
@@ -42,7 +42,7 @@ export default function ModelPlaygroundPage() {
  const [prediction,setPrediction]=useState<Prediction|null>(null);
  const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState("");
  useEffect(()=>{let cancelled=false;fetch(API+"/api/models/"+modelId).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se encontró el modelo.");if(!cancelled)setModel(d);}).catch(e=>{if(!cancelled)setError(e instanceof Error?e.message:"Error de conexión.");}).finally(()=>{if(!cancelled)setLoading(false);});return()=>{cancelled=true;};},[modelId]);
- async function generateSavedTextModel(){setTextBusy(true);setError("");setTextOutput("");try{const r=await fetch(API+"/api/models/"+modelId+"/generate-text",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:textPrompt,max_new_tokens:200})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se pudo generar texto.");setTextOutput(d.text);}catch(e){setError(e instanceof Error?e.message:"Error de generación.");}finally{setTextBusy(false);}}
+ async function generateSavedTextModel(){setTextBusy(true);setError("");setTextOutput("");try{const r=await fetch(API+"/api/text/models/"+modelId+"/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:textPrompt,max_new_tokens:200})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se pudo generar texto.");setTextOutput(d.text);}catch(e){setError(e instanceof Error?e.message:"Error de generación.");}finally{setTextBusy(false);}}
  async function runPrediction(event?:React.FormEvent){event?.preventDefault();setBusy(true);setError("");try{const r=await fetch(API+"/api/models/"+modelId+"/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({inputs:inputValues.map(Number)})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se pudo realizar la predicción.");setPrediction(d);}catch(e){setError(e instanceof Error?e.message:"Error de conexión.");}finally{setBusy(false);}}
  useEffect(()=>{if(model){setInputValues(Array.from({length:model.architecture.input_features??2},(_,i)=>i<2?"0.2":"0"));}},[model?.id]);
  useEffect(()=>{if(model && inputValues.length===(model.architecture.input_features??2))void runPrediction();/* primera inferencia */},[model?.id,inputValues.length]);
