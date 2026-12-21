@@ -10,7 +10,8 @@ import torch
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from .auth import require_user\nfrom .custom_training import build_network, router as custom_training_router, start_training_worker
+from .auth import require_user
+from .custom_training import build_network, router as custom_training_router, start_training_worker
 from .text_training import router as text_training_router, start_text_worker
 
 torch.set_num_threads(1)
