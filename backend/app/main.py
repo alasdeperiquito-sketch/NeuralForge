@@ -7,10 +7,10 @@ from typing import Any
 
 import psycopg
 import torch
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from .auth import require_user
+from .auth import require_user, verify_access_token
 from .custom_training import build_network, router as custom_training_router, start_training_worker
 from .text_training import router as text_training_router, start_text_worker
 
@@ -33,7 +33,7 @@ if frontend_origin:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
 )
@@ -163,6 +163,44 @@ def train_demo(job_id: str, model_id: str, epochs: int, user_id: str) -> None:
             jobs[job_id]["status"] = "failed"
             jobs[job_id]["error"] = str(exc)[:300]
             jobs[job_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
+
+
+@app.get("/api/session/guest")
+async def create_guest_session(response: Response, nf_guest: str | None = Cookie(default=None)):
+    try:
+        guest_id = str(uuid.UUID(nf_guest or ""))
+    except ValueError:
+        guest_id = str(uuid.uuid4())
+    same_site = "none" if os.getenv("RENDER") else "lax"
+    response.set_cookie(
+        key="nf_guest", value=guest_id, max_age=60 * 60 * 24 * 365,
+        httponly=True, secure=(same_site == "none"), samesite=same_site, path="/",
+    )
+    return {"guest": True}
+
+
+@app.post("/api/session/sync")
+async def sync_guest_session(
+    authorization: str | None = Header(default=None),
+    nf_guest: str | None = Cookie(default=None),
+    response: Response = None,
+):
+    user_id = verify_access_token(authorization)
+    try:
+        guest_id = str(uuid.UUID(nf_guest or ""))
+    except ValueError:
+        return {"models_synced": 0, "jobs_synced": 0}
+    if guest_id == user_id:
+        return {"models_synced": 0, "jobs_synced": 0}
+    with database_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("update public.neuralforge_models set user_id=%s where user_id=%s", (user_id, guest_id))
+            models_synced = cursor.rowcount
+            cursor.execute("update public.neuralforge_training_jobs set user_id=%s where user_id=%s", (user_id, guest_id))
+            jobs_synced = cursor.rowcount
+    if response is not None:
+        response.delete_cookie("nf_guest", path="/", secure=bool(os.getenv("RENDER")), samesite="none" if os.getenv("RENDER") else "lax")
+    return {"models_synced": models_synced, "jobs_synced": jobs_synced}
 
 
 @app.get("/")
