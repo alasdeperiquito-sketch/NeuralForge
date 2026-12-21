@@ -53,3 +53,5 @@
 .probability-track{height:7px;background:#29263a;border-radius:8px;overflow:hidden}
 .probability-track i{display:block;height:100%;background:linear-gradient(90deg,#7954c9,#58a7df);border-radius:8px}
 @media(max-width:720px){.playground-grid{grid-template-columns:1fr}.models-page-heading,.playground-title{flex-direction:column}.saved-model-row{flex-wrap:wrap}.saved-model-row>div{min-width:170px}}
+
+.open-trained-model{display:inline-flex;align-items:center;gap:8px;margin-top:16px;padding:10px 13px;border-radius:6px;border:1px solid #554080;background:#2a2140;color:#e0d1ff;text-decoration:none;font-size:10px}
