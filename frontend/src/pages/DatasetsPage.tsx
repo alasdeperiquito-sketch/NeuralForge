@@ -1,0 +1,3 @@
+import { Database, Plus } from "lucide-react";
+const items=[["MNIST","70 MB · Dígitos escritos"],["CIFAR-10","163 MB · Imágenes"],["ImageNet (subset)","1.2 GB · Visión"]];
+export default function DatasetsPage(){return <section className="route-page"><div className="page-kicker">NEURALFORGE / DATA</div><h1>Datasets</h1><p className="page-lead">Gestiona las fuentes de datos de tus proyectos.</p><div className="route-panel"><div className="list-heading"><h2>Conjuntos de datos</h2><button><Plus size={14}/> Añadir dataset</button></div>{items.map(([name,desc])=><div className="resource-row" key={name}><Database/><div><b>{name}</b><small>{desc}</small></div><span>Local</span></div>)}</div></section>}
