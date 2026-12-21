@@ -1,9 +1,11 @@
+import io
 import os
 import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+import psycopg
 import torch
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,8 +15,8 @@ torch.set_num_threads(1)
 
 app = FastAPI(
     title="NeuralForge API",
-    description="Controlled PyTorch training engine for NeuralForge.",
-    version="0.2.0",
+    description="Controlled PyTorch training and model inference engine for NeuralForge.",
+    version="0.3.0",
 )
 
 origins = [
@@ -42,20 +44,74 @@ class TrainingRequest(BaseModel):
     epochs: int = Field(default=20, ge=1, le=50)
 
 
-def train_demo(job_id: str, epochs: int) -> None:
+class PredictionRequest(BaseModel):
+    x: float = Field(ge=-1, le=1)
+    y: float = Field(ge=-1, le=1)
+
+
+def database_connection():
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise HTTPException(
+            status_code=503,
+            detail="La biblioteca persistente no está configurada. Añade DATABASE_URL en el backend de Render.",
+        )
+    try:
+        return psycopg.connect(database_url, sslmode="require", connect_timeout=8)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No se pudo conectar con la base de datos de modelos.") from exc
+
+
+def build_mlp() -> torch.nn.Sequential:
+    return torch.nn.Sequential(
+        torch.nn.Linear(2, 32),
+        torch.nn.ReLU(),
+        torch.nn.Linear(32, 32),
+        torch.nn.ReLU(),
+        torch.nn.Linear(32, 2),
+    )
+
+
+def save_model(model_id: str, model: torch.nn.Module, epochs: int, loss: float, accuracy: float) -> None:
+    buffer = io.BytesIO()
+    torch.save(model.state_dict(), buffer)
+    architecture = {
+        "input_features": 2,
+        "layers": [
+            {"type": "Linear", "in_features": 2, "out_features": 32},
+            {"type": "ReLU"},
+            {"type": "Linear", "in_features": 32, "out_features": 32},
+            {"type": "ReLU"},
+            {"type": "Linear", "in_features": 32, "out_features": 2},
+        ],
+        "dataset": "synthetic-circles",
+        "class_labels": ["Dentro", "Fuera"],
+    }
+    metrics = {"epochs": epochs, "loss": loss, "accuracy": accuracy}
+    name = f"MLP Círculos · {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
+
+    with database_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                insert into public.neuralforge_models
+                    (id, name, model_type, architecture, weights, metrics)
+                values (%s, %s, %s, %s, %s, %s)
+                """,
+                (model_id, name, "mlp-circles",
+                 psycopg.types.json.Jsonb(architecture), buffer.getvalue(),
+                 psycopg.types.json.Jsonb(metrics)),
+            )
+
+
+def train_demo(job_id: str, model_id: str, epochs: int) -> None:
     try:
         generator = torch.Generator().manual_seed(42)
         features = torch.rand((1200, 2), generator=generator) * 2 - 1
         radius = torch.sqrt(torch.sum(features ** 2, dim=1))
         labels = (radius > 0.58).long()
 
-        model = torch.nn.Sequential(
-            torch.nn.Linear(2, 32),
-            torch.nn.ReLU(),
-            torch.nn.Linear(32, 32),
-            torch.nn.ReLU(),
-            torch.nn.Linear(32, 2),
-        )
+        model = build_mlp()
         optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
         loss_fn = torch.nn.CrossEntropyLoss()
 
@@ -82,8 +138,13 @@ def train_demo(job_id: str, epochs: int) -> None:
                 jobs[job_id]["loss"] = round(loss.item(), 5)
                 jobs[job_id]["accuracy"] = round(accuracy * 100, 2)
 
+        final_loss = round(loss.item(), 5)
+        final_accuracy = round(accuracy * 100, 2)
+        save_model(model_id, model, epochs, final_loss, final_accuracy)
+
         with jobs_lock:
             jobs[job_id]["status"] = "completed"
+            jobs[job_id]["model_id"] = model_id
             jobs[job_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
     except Exception as exc:
         with jobs_lock:
@@ -115,6 +176,7 @@ async def engine_status():
         "framework": "PyTorch",
         "torch_version": torch.__version__,
         "device": "CPU",
+        "persistence": bool(os.getenv("DATABASE_URL")),
         "available_models": ["mlp-circles"],
         "limits": {"max_epochs": 50, "dataset": "synthetic-circles"},
     }
@@ -122,12 +184,19 @@ async def engine_status():
 
 @app.post("/api/training/runs", status_code=202)
 async def create_training_run(payload: TrainingRequest, background_tasks: BackgroundTasks):
+    if not os.getenv("DATABASE_URL"):
+        raise HTTPException(
+            status_code=503,
+            detail="Configura DATABASE_URL en Render para guardar los modelos entrenados.",
+        )
     with jobs_lock:
         if any(job["status"] in ("queued", "running") for job in jobs.values()):
             raise HTTPException(status_code=409, detail="Ya hay un entrenamiento en curso.")
         job_id = str(uuid.uuid4())
+        model_id = str(uuid.uuid4())
         jobs[job_id] = {
             "id": job_id,
+            "model_id": model_id,
             "model": payload.model,
             "status": "queued",
             "epochs": payload.epochs,
@@ -138,7 +207,7 @@ async def create_training_run(payload: TrainingRequest, background_tasks: Backgr
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    background_tasks.add_task(train_demo, job_id, payload.epochs)
+    background_tasks.add_task(train_demo, job_id, model_id, payload.epochs)
     return jobs[job_id]
 
 
@@ -149,3 +218,94 @@ async def get_training_run(job_id: str):
         if job is None:
             raise HTTPException(status_code=404, detail="Entrenamiento no encontrado.")
         return dict(job)
+
+
+@app.get("/api/models")
+async def list_models():
+    with database_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                select id, name, model_type, architecture, metrics, created_at
+                from public.neuralforge_models
+                order by created_at desc
+                limit 100
+                """
+            )
+            rows = cursor.fetchall()
+    return {
+        "models": [
+            {
+                "id": str(row[0]),
+                "name": row[1],
+                "model_type": row[2],
+                "architecture": row[3],
+                "metrics": row[4],
+                "created_at": row[5].isoformat(),
+            }
+            for row in rows
+        ]
+    }
+
+
+@app.get("/api/models/{model_id}")
+async def get_model(model_id: uuid.UUID):
+    with database_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                select id, name, model_type, architecture, metrics, created_at
+                from public.neuralforge_models where id = %s
+                """,
+                (model_id,),
+            )
+            row = cursor.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Modelo no encontrado.")
+    return {
+        "id": str(row[0]),
+        "name": row[1],
+        "model_type": row[2],
+        "architecture": row[3],
+        "metrics": row[4],
+        "created_at": row[5].isoformat(),
+    }
+
+
+@app.post("/api/models/{model_id}/predict")
+async def predict(model_id: uuid.UUID, payload: PredictionRequest):
+    with database_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "select model_type, weights from public.neuralforge_models where id = %s",
+                (model_id,),
+            )
+            row = cursor.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Modelo no encontrado.")
+    if row[0] != "mlp-circles":
+        raise HTTPException(status_code=400, detail="Esta arquitectura todavía no tiene soporte de predicción.")
+
+    model = build_mlp()
+    try:
+        state = torch.load(io.BytesIO(bytes(row[1])), map_location="cpu", weights_only=True)
+        model.load_state_dict(state)
+        model.eval()
+        with torch.no_grad():
+            values = torch.tensor([[payload.x, payload.y]], dtype=torch.float32)
+            probabilities = torch.softmax(model(values), dim=1)[0].tolist()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="No se pudo cargar el modelo guardado.") from exc
+
+    predicted_index = int(max(range(len(probabilities)), key=lambda index: probabilities[index]))
+    labels = ["Dentro", "Fuera"]
+    return {
+        "model_id": str(model_id),
+        "input": {"x": payload.x, "y": payload.y},
+        "predicted_class": labels[predicted_index],
+        "predicted_index": predicted_index,
+        "probabilities": [
+            {"label": labels[index], "probability": round(float(probability) * 100, 2)}
+            for index, probability in enumerate(probabilities)
+        ],
+    }
