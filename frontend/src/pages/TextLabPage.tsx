@@ -1,3 +1,4 @@
+import { apiFetch } from "../lib/api";
 import { useEffect, useState } from "react";
 import { BookOpen, BrainCircuit, FileText, Play, Sparkles, WandSparkles } from "lucide-react";
 
@@ -46,7 +47,7 @@ export default function TextLabPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`${API}/api/text/jobs`).then(async response => {
+    apiFetch(`${API}/api/text/jobs`).then(async response => {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudieron recuperar los entrenamientos.");
       if (!cancelled) {
@@ -63,7 +64,7 @@ export default function TextLabPage() {
     let cancelled = false;
     const poll = async () => {
       try {
-        const response = await fetch(`${API}/api/text/jobs/${job.id}`);
+        const response = await apiFetch(`${API}/api/text/jobs/${job.id}`);
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "No se pudo consultar el entrenamiento.");
         if (!cancelled) setJob(data);
@@ -80,7 +81,7 @@ export default function TextLabPage() {
     if (text.trim().length < blockSize * 5 + 10) { setMessage(`Para un contexto de ${blockSize}, añade al menos ${blockSize * 5 + 10} caracteres para separar entrenamiento y validación.`); return; }
     setBusy(true); setGenerated(""); setMessage("Preparando el Transformer desde cero…");
     try {
-      const response = await fetch(`${API}/api/text/train`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, text, epochs, block_size: blockSize, embedding_size: embeddingSize, attention_heads: heads, layers, learning_rate: learningRate }) });
+      const response = await apiFetch(`${API}/api/text/train`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, text, epochs, block_size: blockSize, embedding_size: embeddingSize, attention_heads: heads, layers, learning_rate: learningRate }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo iniciar el entrenamiento.");
       setJob(data); setMessage("Entrenamiento iniciado en el motor PyTorch.");
@@ -92,7 +93,7 @@ export default function TextLabPage() {
     if (!job || job.status !== "completed") return;
     setGenerating(true); setGenerated("");
     try {
-      const response = await fetch(`${API}/api/text/jobs/${job.id}/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, max_new_tokens: 160 }) });
+      const response = await apiFetch(`${API}/api/text/jobs/${job.id}/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, max_new_tokens: 160 }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo generar texto.");
       setGenerated(data.text);
