@@ -83,7 +83,7 @@ export default function CommunityPage() {
     const cleanBody = body.trim();
     if (cleanTitle.length < 4 || cleanTitle.length > 80) { setError("El título debe tener entre 4 y 80 caracteres."); return; }
     if (cleanBody.length < 20 || cleanBody.length > 600) { setError("El texto debe tener entre 20 y 600 caracteres."); return; }
-    if (/(https?:\/\/|www\.)/i.test(cleanBody)) { setError("Por seguridad, las publicaciones no admiten enlaces externos."); return; }
+    if (/(https?:\/\/|www\.)/i.test(cleanTitle + " " + cleanBody)) { setError("Por seguridad, las publicaciones no admiten enlaces externos."); return; }
     setBusy(true); setError(""); setNotice("");
     const { error: insertError } = await supabase.from("neuralforge_community_posts").insert({
       user_id: user.id, category, title: cleanTitle, body: cleanBody
