@@ -1,17 +1,22 @@
 from __future__ import annotations
 
+import io
+import os
 import threading
+import time
 import uuid
-from typing import Literal
+from datetime import datetime, timezone
 
+import psycopg
 import torch
 from fastapi import APIRouter, HTTPException
+from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/api/text", tags=["text-lab"])
 torch.set_num_threads(1)
-_jobs: dict[str, dict] = {}
-_lock = threading.Lock()
+_worker: threading.Thread | None = None
+_worker_lock = threading.Lock()
 
 
 class TextTrainRequest(BaseModel):
@@ -44,128 +49,243 @@ class CharTransformer(torch.nn.Module):
         self.head = torch.nn.Linear(embedding_size, vocab_size)
 
     def forward(self, tokens: torch.Tensor):
-        batch, length = tokens.shape
+        _, length = tokens.shape
         positions = torch.arange(length, device=tokens.device)
         x = self.token_embedding(tokens) + self.position_embedding(positions)[None, :, :]
         mask = torch.triu(torch.ones(length, length, device=tokens.device, dtype=torch.bool), diagonal=1)
-        x = self.transformer(x, mask=mask)
-        return self.head(self.norm(x))
+        return self.head(self.norm(self.transformer(x, mask=mask)))
 
 
-def _train(job_id: str, cfg: dict):
-    try:
-        text = cfg["text"]
-        chars = sorted(set(text))
-        if len(chars) < 2 or len(chars) > 256:
-            raise ValueError("El vocabulario de caracteres debe contener entre 2 y 256 símbolos.")
-        stoi = {ch: i for i, ch in enumerate(chars)}
-        itos = {i: ch for ch, i in stoi.items()}
-        encoded = torch.tensor([stoi[ch] for ch in text], dtype=torch.long)
-        split = int(len(encoded) * 0.8)
-        if split >= len(encoded):
-            split = len(encoded) - 1
-        train_data, val_data = encoded[:split], encoded[split:]
-        if len(train_data) <= cfg["block_size"] or len(val_data) <= cfg["block_size"] + 1:
-            raise ValueError("Añade más texto: hacen falta suficientes caracteres para entrenamiento y validación.")
-        model = CharTransformer(len(chars), cfg["block_size"], cfg["embedding_size"], cfg["attention_heads"], cfg["layers"])
-        optimizer = torch.optim.AdamW(model.parameters(), lr=cfg["learning_rate"])
-        device = torch.device("cpu")
-        model.to(device)
-        batch_size = 16
-        steps_per_epoch = 10
-
-        def batch(source):
-            max_start = len(source) - cfg["block_size"] - 1
-            starts = torch.randint(0, max_start + 1, (batch_size,))
-            x = torch.stack([source[s:s + cfg["block_size"]] for s in starts])
-            y = torch.stack([source[s + 1:s + cfg["block_size"] + 1] for s in starts])
-            return x.to(device), y.to(device)
-
-        with _lock:
-            _jobs[job_id].update(status="running", vocab_size=len(chars), device=str(device))
-        for epoch in range(cfg["epochs"]):
-            model.train()
-            running = 0.0
-            for _ in range(steps_per_epoch):
-                xb, yb = batch(train_data)
-                logits = model(xb)
-                loss = torch.nn.functional.cross_entropy(logits.reshape(-1, len(chars)), yb.reshape(-1))
-                optimizer.zero_grad(set_to_none=True)
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                optimizer.step()
-                running += float(loss.item())
-            model.eval()
-            with torch.no_grad():
-                vx, vy = batch(val_data)
-                val_loss = float(torch.nn.functional.cross_entropy(model(vx).reshape(-1, len(chars)), vy.reshape(-1)).item())
-            with _lock:
-                _jobs[job_id].update(
-                    epoch=epoch + 1, progress=round((epoch + 1) / cfg["epochs"] * 100, 1),
-                    loss=round(running / steps_per_epoch, 5), validation_loss=round(val_loss, 5)
-                )
-        with _lock:
-            _jobs[job_id].update(status="completed", model=model, stoi=stoi, itos=itos, block_size=cfg["block_size"], name=cfg["name"])
-    except Exception as exc:
-        with _lock:
-            if job_id in _jobs:
-                _jobs[job_id].update(status="failed", error=str(exc)[:300])
+def db():
+    url = os.getenv("DATABASE_URL")
+    if not url:
+        raise RuntimeError("DATABASE_URL no está configurada.")
+    return psycopg.connect(url, sslmode="require", connect_timeout=8, row_factory=dict_row)
 
 
-@router.post("/train", status_code=202)
+def public_job(row):
+    return {
+        "id": str(row["id"]), "model_id": str(row["model_id"]), "name": row["name"],
+        "model": row["trainer_type"], "dataset": row["dataset"], "status": row["status"],
+        "epochs": row["epochs"], "epoch": row["epoch"], "progress": row["progress"],
+        "loss": row["loss"], "accuracy": row["accuracy"], "rmse": row["rmse"],
+        "error": row["error"], "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+        "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None,
+    }
+
+
+def create_text_job(payload: TextTrainRequest):
+    job_id, model_id = uuid.uuid4(), uuid.uuid4()
+    config = payload.model_dump()
+    with db() as conn, conn.cursor() as cur:
+        cur.execute(
+            """insert into public.neuralforge_training_jobs
+               (id, model_id, name, trainer_type, dataset, status, config, epochs)
+               values (%s,%s,%s,'text-transformer','text','queued',%s,%s) returning *""",
+            (job_id, model_id, payload.name, psycopg.types.json.Jsonb(config), payload.epochs),
+        )
+        return public_job(cur.fetchone())
+
+
+def claim_text_job():
+    with db() as conn, conn.cursor() as cur:
+        cur.execute(
+            """select id from public.neuralforge_training_jobs
+               where status='queued' and trainer_type='text-transformer'
+               order by created_at limit 1 for update skip locked"""
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        cur.execute(
+            """update public.neuralforge_training_jobs set status='running',
+               started_at=coalesce(started_at,now()), heartbeat_at=now(), updated_at=now()
+               where id=%s returning *""", (row["id"],)
+        )
+        return cur.fetchone()
+
+
+def save_progress(job_id, **values):
+    allowed = {"epoch", "progress", "loss", "status", "error", "checkpoint", "finished_at"}
+    values = {k:v for k,v in values.items() if k in allowed}
+    if not values:
+        return
+    sets, params = [], []
+    for key, value in values.items():
+        sets.append(f"{key}=%s")
+        params.append(value)
+    sets.extend(["heartbeat_at=now()", "updated_at=now()"])
+    params.append(job_id)
+    with db() as conn, conn.cursor() as cur:
+        cur.execute(f"update public.neuralforge_training_jobs set {', '.join(sets)} where id=%s", params)
+
+
+def current_status(job_id):
+    with db() as conn, conn.cursor() as cur:
+        cur.execute("select status from public.neuralforge_training_jobs where id=%s", (job_id,))
+        row=cur.fetchone()
+        return row["status"] if row else None
+
+
+def train_claimed(row):
+    cfg = row["config"]
+    chars = sorted(set(cfg["text"]))
+    if len(chars) < 2 or len(chars) > 256:
+        raise ValueError("El vocabulario debe contener entre 2 y 256 caracteres.")
+    stoi = {ch:i for i,ch in enumerate(chars)}
+    encoded = torch.tensor([stoi[ch] for ch in cfg["text"]], dtype=torch.long)
+    split = int(len(encoded)*0.8)
+    train_data, val_data = encoded[:split], encoded[split:]
+    block = cfg["block_size"]
+    if len(train_data) <= block+1 or len(val_data) <= block+1:
+        raise ValueError("Añade más texto para separar entrenamiento y validación.")
+    model = CharTransformer(len(chars), block, cfg["embedding_size"], cfg["attention_heads"], cfg["layers"])
+    optimizer = torch.optim.AdamW(model.parameters(), lr=cfg["learning_rate"])
+    start_epoch = 0
+    checkpoint = row.get("checkpoint")
+    if checkpoint:
+        saved = torch.load(io.BytesIO(checkpoint), map_location="cpu", weights_only=False)
+        model.load_state_dict(saved["model"])
+        optimizer.load_state_dict(saved["optimizer"])
+        start_epoch = int(saved["epoch"])
+
+    def batch(source):
+        max_start = len(source)-block-1
+        starts = torch.randint(0,max_start+1,(16,))
+        x=torch.stack([source[s:s+block] for s in starts])
+        y=torch.stack([source[s+1:s+block+1] for s in starts])
+        return x,y
+
+    for epoch in range(start_epoch, cfg["epochs"]):
+        state=current_status(row["id"])
+        if state != "running":
+            return
+        model.train()
+        total=0.0
+        for _ in range(10):
+            xb,yb=batch(train_data)
+            logits=model(xb)
+            loss=torch.nn.functional.cross_entropy(logits.reshape(-1,len(chars)),yb.reshape(-1))
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(),1.0)
+            optimizer.step()
+            total += float(loss.item())
+        model.eval()
+        with torch.no_grad():
+            vx,vy=batch(val_data)
+            val_loss=float(torch.nn.functional.cross_entropy(model(vx).reshape(-1,len(chars)),vy.reshape(-1)).item())
+        buf=io.BytesIO()
+        torch.save({"model":model.state_dict(),"optimizer":optimizer.state_dict(),"epoch":epoch+1},buf)
+        save_progress(row["id"], epoch=epoch+1, progress=round((epoch+1)/cfg["epochs"]*100,1),
+                      loss=round(total/10,5), checkpoint=buf.getvalue())
+
+    if current_status(row["id"]) != "running":
+        return
+    architecture = {
+        "family":"Transformer decoder-only","task":"text-generation","tokenizer":"character",
+        "chars":chars,"vocab_size":len(chars),"block_size":block,
+        "embedding_size":cfg["embedding_size"],"attention_heads":cfg["attention_heads"],
+        "layers":cfg["layers"],"dataset":"text"
+    }
+    weights=io.BytesIO()
+    torch.save(model.state_dict(),weights)
+    metrics={"epochs":cfg["epochs"],"loss":round(total/10,5),"validation_loss":round(val_loss,5),
+             "vocab_size":len(chars),"parameters":sum(p.numel() for p in model.parameters())}
+    with db() as conn, conn.cursor() as cur:
+        cur.execute(
+            """insert into public.neuralforge_models (id,name,model_type,architecture,weights,metrics)
+               values (%s,%s,'text-transformer',%s,%s,%s)""",
+            (row["model_id"],cfg["name"],psycopg.types.json.Jsonb(architecture),weights.getvalue(),
+             psycopg.types.json.Jsonb(metrics))
+        )
+    save_progress(row["id"],status="completed",progress=100,finished_at=datetime.now(timezone.utc))
+
+
+def worker_loop():
+    while True:
+        try:
+            row=claim_text_job()
+            if row is None:
+                time.sleep(2)
+                continue
+            try:
+                train_claimed(row)
+                if current_status(row["id"]) == "running":
+                    save_progress(row["id"],status="completed",finished_at=datetime.now(timezone.utc))
+            except Exception as exc:
+                save_progress(row["id"],status="failed",error=str(exc)[:300],finished_at=datetime.now(timezone.utc))
+        except Exception:
+            time.sleep(5)
+
+
+def start_text_worker():
+    global _worker
+    with _worker_lock:
+        if _worker and _worker.is_alive():
+            return
+        _worker=threading.Thread(target=worker_loop,daemon=True,name="neuralforge-text-worker")
+        _worker.start()
+
+
+@router.post("/train",status_code=202)
 async def train_text(payload: TextTrainRequest):
-    if payload.embedding_size % payload.attention_heads != 0:
-        raise HTTPException(status_code=422, detail="La dimensión de embeddings debe ser divisible por el número de cabezas.")
-    if len(payload.text.strip()) < payload.block_size * 5 + 10:
-        raise HTTPException(status_code=422, detail=f"Para un contexto de {payload.block_size}, añade al menos {payload.block_size * 5 + 10} caracteres para separar entrenamiento y validación.")
-    with _lock:
-        if any(job.get("status") in ("queued", "running") for job in _jobs.values()):
-            raise HTTPException(status_code=409, detail="Ya hay un entrenamiento de texto activo. Espera a que termine.")
-    job_id = str(uuid.uuid4())
-    cfg = payload.model_dump()
-    with _lock:
-        _jobs[job_id] = {"id": job_id, "name": payload.name, "status": "queued", "epoch": 0, "epochs": payload.epochs, "progress": 0, "loss": None, "validation_loss": None}
-    threading.Thread(target=_train, args=(job_id, cfg), daemon=True).start()
-    return {k: v for k, v in _jobs[job_id].items() if k not in ("model", "stoi", "itos")}
+    if payload.embedding_size % payload.attention_heads:
+        raise HTTPException(status_code=422,detail="La dimensión de embeddings debe ser divisible por el número de cabezas.")
+    if len(payload.text.strip()) < payload.block_size*5+10:
+        raise HTTPException(status_code=422,detail=f"Añade al menos {payload.block_size*5+10} caracteres.")
+    try:
+        with db() as conn, conn.cursor() as cur:
+            cur.execute("select id from public.neuralforge_training_jobs where trainer_type='text-transformer' and status in ('queued','running','paused') limit 1")
+            if cur.fetchone():
+                raise HTTPException(status_code=409,detail="Ya hay un entrenamiento de texto activo.")
+        return create_text_job(payload)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503,detail="No se pudo guardar el trabajo de texto en la cola persistente.") from exc
 
 
 @router.get("/jobs")
 async def list_text_jobs():
-    with _lock:
-        return [
-            {k: v for k, v in job.items() if k not in ("model", "stoi", "itos")}
-            for job in sorted(_jobs.values(), key=lambda item: item.get("created_at", ""), reverse=True)
-        ]
+    with db() as conn, conn.cursor() as cur:
+        cur.execute("select * from public.neuralforge_training_jobs where trainer_type='text-transformer' order by created_at desc limit 100")
+        return [public_job(row) for row in cur.fetchall()]
 
 
 @router.get("/jobs/{job_id}")
 async def get_text_job(job_id: str):
-    with _lock:
-        job = _jobs.get(job_id)
-        if not job:
-            raise HTTPException(status_code=404, detail="Entrenamiento de texto no encontrado.")
-        return {k: v for k, v in job.items() if k not in ("model", "stoi", "itos")}
+    with db() as conn, conn.cursor() as cur:
+        cur.execute("select * from public.neuralforge_training_jobs where id=%s and trainer_type='text-transformer'",(job_id,))
+        row=cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404,detail="Entrenamiento de texto no encontrado.")
+    return public_job(row)
 
 
 @router.post("/jobs/{job_id}/generate")
 async def generate_text(job_id: str, payload: GenerateRequest):
-    with _lock:
-        job = _jobs.get(job_id)
-        if not job or job.get("status") != "completed":
-            raise HTTPException(status_code=409, detail="El modelo debe terminar de entrenarse antes de generar texto.")
-        model, stoi, itos, block_size = job["model"], job["stoi"], job["itos"], job["block_size"]
-    unknown = [ch for ch in payload.prompt if ch not in stoi]
+    with db() as conn, conn.cursor() as cur:
+        cur.execute(
+            """select j.status,m.id as model_id,m.architecture,m.weights,m.name
+               from public.neuralforge_training_jobs j join public.neuralforge_models m on m.id=j.model_id
+               where j.id=%s and j.trainer_type='text-transformer'""",(job_id,)
+        )
+        row=cur.fetchone()
+    if not row or row["status"]!="completed":
+        raise HTTPException(status_code=409,detail="El modelo debe terminar de entrenarse antes de generar texto.")
+    arch=row["architecture"]; chars=arch["chars"]; stoi={ch:i for i,ch in enumerate(chars)}
+    model=CharTransformer(len(chars),arch["block_size"],arch["embedding_size"],arch["attention_heads"],arch["layers"])
+    model.load_state_dict(torch.load(io.BytesIO(bytes(row["weights"])),map_location="cpu",weights_only=True))
+    unknown=[ch for ch in payload.prompt if ch not in stoi]
     if unknown:
-        raise HTTPException(status_code=422, detail="El prompt contiene caracteres que no aparecen en el dataset de entrenamiento.")
-    context = torch.tensor([[stoi[ch] for ch in payload.prompt]], dtype=torch.long) if payload.prompt else torch.zeros((1, 1), dtype=torch.long)
+        raise HTTPException(status_code=422,detail="El prompt contiene caracteres que no aparecen en el dataset.")
+    context=torch.tensor([[stoi[ch] for ch in payload.prompt]],dtype=torch.long) if payload.prompt else torch.zeros((1,1),dtype=torch.long)
+    generated=context
     model.eval()
-    generated = context
     with torch.no_grad():
         for _ in range(payload.max_new_tokens):
-            window = generated[:, -block_size:]
-            logits = model(window)[:, -1, :]
-            probabilities = torch.softmax(logits, dim=-1)
-            next_token = torch.multinomial(probabilities, num_samples=1)
-            generated = torch.cat((generated, next_token), dim=1)
-    result = "".join(itos[int(token)] for token in generated[0].tolist())
-    return {"text": result, "generated_tokens": payload.max_new_tokens, "model": job["name"]}
+            logits=model(generated[:,-arch["block_size"]:])[:,-1,:]
+            generated=torch.cat((generated,torch.multinomial(torch.softmax(logits,dim=-1),1)),dim=1)
+    result="".join(chars[int(token)] for token in generated[0].tolist())
+    return {"text":result,"model":row["name"],"model_id":str(row["model_id"])}
