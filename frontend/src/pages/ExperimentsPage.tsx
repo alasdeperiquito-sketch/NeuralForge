@@ -1,3 +1,4 @@
+import { apiFetch } from "../lib/api";
 import { useEffect, useState } from "react";
 import { Activity, FlaskConical, Play, Plus, RefreshCw, Trash2, Trophy, Layers3 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -69,7 +70,7 @@ export default function ExperimentsPage() {
     const run = async () => {
       try {
         if (!trial.job_id) {
-          const response = await fetch(`${API}/api/training/custom-runs`, {
+          const response = await apiFetch(`${API}/api/training/custom-runs`, {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               name: `${group.name} · ${group.runs.indexOf(trial) + 1}`,
@@ -84,7 +85,7 @@ export default function ExperimentsPage() {
           patchTrial(group.id, trial.id, { job_id: data.id, status: data.status });
           return;
         }
-        const response = await fetch(`${API}/api/training/custom-runs/${trial.job_id}`);
+        const response = await apiFetch(`${API}/api/training/custom-runs/${trial.job_id}`);
         if (!response.ok) throw new Error("No se pudo recuperar el estado de la prueba.");
         updateFromJob(await response.json());
       } catch (error) {
