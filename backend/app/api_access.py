@@ -211,7 +211,7 @@ async def workspace_chat(model_id: uuid.UUID, payload: ChatRequest, user_id: str
         if not isinstance(content, str):
             raise HTTPException(status_code=422, detail="El contenido debe ser texto.")
         safe_messages.append(content)
-    prompt = "\n".join(safe_messages)[-1200:]
+    prompt = "".join(safe_messages)[-1200:]
     result = _generate_text({"architecture": row[2], "weights": row[3]}, prompt,
                             payload.max_tokens, payload.temperature)
     return {"model": str(row[0]), "model_name": row[1], "text": result[len(prompt):]}
