@@ -9,9 +9,11 @@ from typing import Any, Literal
 
 import psycopg
 import torch
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
+
+from .auth import require_user
 
 router = APIRouter()
 torch.set_num_threads(1)
@@ -133,17 +135,17 @@ def network_snapshot(model, features, sizes):
     }
 
 
-def save_custom_model(model_id, name, model, architecture, metrics):
+def save_custom_model(model_id, name, model, architecture, metrics, user_id):
     buffer = io.BytesIO()
     torch.save(model.state_dict(), buffer)
     with db_connection() as connection, connection.cursor() as cursor:
         cursor.execute(
-            """insert into public.neuralforge_models (id, name, model_type, architecture, weights, metrics)
-               values (%s, %s, %s, %s, %s, %s)
+            """insert into public.neuralforge_models (id, name, model_type, architecture, weights, metrics, user_id)
+               values (%s, %s, %s, %s, %s, %s, %s)
                on conflict (id) do update set name=excluded.name, architecture=excluded.architecture,
                  weights=excluded.weights, metrics=excluded.metrics""",
             (model_id, name, "mlp-custom", psycopg.types.json.Jsonb(architecture),
-             buffer.getvalue(), psycopg.types.json.Jsonb(metrics)),
+             buffer.getvalue(), psycopg.types.json.Jsonb(metrics), user_id),
         )
 
 
@@ -161,14 +163,14 @@ def public_job(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def create_job(name: str, dataset: str, epochs: int, config: dict[str, Any]) -> dict[str, Any]:
+def create_job(name: str, dataset: str, epochs: int, config: dict[str, Any], user_id: str) -> dict[str, Any]:
     job_id, model_id = uuid.uuid4(), uuid.uuid4()
     with db_connection() as connection, connection.cursor() as cursor:
         cursor.execute(
             """insert into public.neuralforge_training_jobs
-               (id, model_id, name, trainer_type, dataset, status, config, epochs)
-               values (%s,%s,%s,'mlp',%s,'queued',%s,%s) returning *""",
-            (job_id, model_id, name, dataset, psycopg.types.json.Jsonb(config), epochs),
+               (id, model_id, name, trainer_type, dataset, status, config, epochs, user_id)
+               values (%s,%s,%s,'mlp',%s,'queued',%s,%s,%s) returning *""",
+            (job_id, model_id, name, dataset, psycopg.types.json.Jsonb(config), epochs, user_id),
         )
         return public_job(cursor.fetchone())
 
@@ -212,7 +214,7 @@ def update_progress(job_id, **values):
 
 def current_status(job_id):
     with db_connection() as connection, connection.cursor() as cursor:
-        cursor.execute("select status from public.neuralforge_training_jobs where id=%s", (job_id,))
+        cursor.execute("select status from public.neuralforge_training_jobs where id=%s and user_id=%s", (job_id, user_id))
         return cursor.fetchone()
 
 
@@ -299,7 +301,7 @@ def run_claimed_job(row):
         "accuracy": round(metric, 2) if task == "classification" else None,
         "rmse": round(metric, 5) if task == "regression" else None,
     }
-    save_custom_model(row["model_id"], name, model, architecture, metrics)
+    save_custom_model(row["model_id"], name, model, architecture, metrics, str(row["user_id"]))
     update_progress(job_id, status="completed", progress=100, finished_at=datetime.now(timezone.utc))
 
 
@@ -340,7 +342,7 @@ def start_training_worker():
 
 
 @router.post("/api/training/custom-runs", status_code=202)
-async def create_custom_training(payload: CustomTrainingRequest):
+async def create_custom_training(payload: CustomTrainingRequest, user_id: str = Depends(require_user)):
     if not os.getenv("DATABASE_URL"):
         raise HTTPException(status_code=503, detail="Configura DATABASE_URL para guardar los modelos.")
     if payload.dataset != "regression" and payload.output_features < 2:
@@ -349,13 +351,13 @@ async def create_custom_training(payload: CustomTrainingRequest):
         raise HTTPException(status_code=422, detail="Cada capa oculta debe tener entre 2 y 64 neuronas.")
     config = {"kind": "synthetic", "payload": payload.model_dump()}
     try:
-        return create_job(payload.name, payload.dataset, payload.epochs, config)
+        return create_job(payload.name, payload.dataset, payload.epochs, config, user_id)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="No se pudo añadir el entrenamiento a la cola persistente.") from exc
 
 
 @router.post("/api/training/uploaded-runs", status_code=202)
-async def create_uploaded_training(payload: UploadedTrainingRequest):
+async def create_uploaded_training(payload: UploadedTrainingRequest, user_id: str = Depends(require_user)):
     if not os.getenv("DATABASE_URL"):
         raise HTTPException(status_code=503, detail="Configura DATABASE_URL para guardar los modelos.")
     if any(width < 2 or width > 64 for width in payload.hidden_layers):
@@ -366,13 +368,13 @@ async def create_uploaded_training(payload: UploadedTrainingRequest):
         raise HTTPException(status_code=422, detail="El número de etiquetas no coincide con las filas.")
     config = {"kind": "uploaded", "payload": payload.model_dump()}
     try:
-        return create_job(payload.name, "uploaded", payload.epochs, config)
+        return create_job(payload.name, "uploaded", payload.epochs, config, user_id)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="No se pudo añadir el entrenamiento a la cola persistente.") from exc
 
 
 @router.get("/api/training/custom-runs/{job_id}")
-async def get_custom_training(job_id: str):
+async def get_custom_training(job_id: str, user_id: str = Depends(require_user)):
     with db_connection() as connection, connection.cursor() as cursor:
         cursor.execute("select id, model_id, name, trainer_type, dataset, status, epochs, epoch, progress, loss, accuracy, rmse, network, error, created_at, started_at, updated_at, finished_at from public.neuralforge_training_jobs where id=%s", (job_id,))
         row = cursor.fetchone()
@@ -382,14 +384,14 @@ async def get_custom_training(job_id: str):
 
 
 @router.get("/api/training/jobs")
-async def list_training_jobs():
+async def list_training_jobs(user_id: str = Depends(require_user)):
     with db_connection() as connection, connection.cursor() as cursor:
-        cursor.execute("select id, model_id, name, trainer_type, dataset, status, epochs, epoch, progress, loss, accuracy, rmse, network, error, created_at, started_at, updated_at, finished_at from public.neuralforge_training_jobs order by created_at desc limit 100")
+        cursor.execute("select id, model_id, name, trainer_type, dataset, status, epochs, epoch, progress, loss, accuracy, rmse, network, error, created_at, started_at, updated_at, finished_at from public.neuralforge_training_jobs where user_id=%s order by created_at desc limit 100", (user_id,))
         return [public_job(row) for row in cursor.fetchall()]
 
 
 @router.post("/api/training/jobs/{job_id}/{action}")
-async def control_training_job(job_id: str, action: Literal["pause", "resume", "cancel"]):
+async def control_training_job(job_id: str, action: Literal["pause", "resume", "cancel"], user_id: str = Depends(require_user)):
     transitions = {
         "pause": ("running", "paused"),
         "resume": ("paused", "queued"),
@@ -402,8 +404,8 @@ async def control_training_job(job_id: str, action: Literal["pause", "resume", "
         cursor.execute(
             """update public.neuralforge_training_jobs set status=%s, updated_at=now(),
                finished_at=case when %s='cancelled' then now() else finished_at end
-               where id=%s and status = any(%s) returning *""",
-            (target, target, job_id, list(allowed)),
+               where id=%s and user_id=%s and status = any(%s) returning *""",
+            (target, target, job_id, user_id, list(allowed)),
         )
         row = cursor.fetchone()
     if not row:
