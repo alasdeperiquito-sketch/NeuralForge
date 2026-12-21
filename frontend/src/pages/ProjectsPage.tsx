@@ -21,6 +21,7 @@ export default function ProjectsPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
+  const [confirmProject, setConfirmProject] = useState<Project | null>(null);
 
   const refreshWorkspace = useCallback(async () => {
     if (!supabase || !user) { setProjects([]); setDatasets([]); setLoading(false); return; }
@@ -56,11 +57,10 @@ export default function ProjectsPage() {
 
   async function removeProject(project: Project) {
     if (!supabase) return;
-    if (!window.confirm("¿Eliminar el proyecto «" + project.name + "»? Los datasets asociados conservarán sus archivos.")) return;
     setBusy(true); setError(""); setMessage("");
     const { error } = await supabase.from("neuralforge_projects").delete().eq("id", project.id);
     if (error) setError(error.message);
-    else { setMessage("Proyecto eliminado."); if (editing === project.id) resetForm(); await refreshWorkspace(); }
+    else { setMessage("Proyecto eliminado."); setConfirmProject(null); if (editing === project.id) resetForm(); await refreshWorkspace(); }
     setBusy(false);
   }
 
@@ -121,7 +121,7 @@ export default function ProjectsPage() {
       {loading ? <div className="models-empty">Cargando tus proyectos…</div> : projects.length === 0 ? <div className="models-empty"><FolderKanban size={34}/><h3>Tu espacio empieza aquí</h3><p>Crea tu primer proyecto para organizar datasets, modelos y experimentos.</p></div> : projects.map(project=><div className="resource-row" key={project.id} style={{gap:12}}>
         <FolderKanban size={20}/><div style={{flex:1,minWidth:0}}><b>{project.name}</b><small>{project.description || "Sin descripción"} · Actualizado {dateLabel(project.updated_at)}</small></div>
         <button className="models-refresh" onClick={()=>beginEdit(project)} disabled={busy} title="Editar"><Pencil size={14}/></button>
-        <button className="models-refresh" onClick={()=>void removeProject(project)} disabled={busy} title="Eliminar"><Trash2 size={14}/></button>
+        <button className="models-refresh" onClick={()=>setConfirmProject(project)} disabled={busy} title="Eliminar"><Trash2 size={14}/></button>
       </div>)}
     </div>
 
@@ -136,5 +136,13 @@ export default function ProjectsPage() {
       <div style={{display:"flex",alignItems:"center",gap:9,color:"#c4b5fd"}}><Clock3 size={17}/><b style={{fontSize:12}}>Siguiente integración de la nube</b></div>
       <p style={{marginBottom:0}}>Los proyectos y datasets ya se consultan con las políticas privadas de tu cuenta. La asociación segura de modelos y trabajos de entrenamiento necesita adaptar también el motor backend para identificar al usuario que los creó; por eso todavía no mezclamos esas estadísticas con las de tu espacio personal.</p>
     </div>
+    {confirmProject && <div className="nf-modal-backdrop" role="presentation" onMouseDown={event => { if(event.target===event.currentTarget) setConfirmProject(null); }}>
+      <section className="nf-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="nf-project-confirm-title">
+        <div className="nf-confirm-icon"><Trash2 size={20}/></div>
+        <h2 id="nf-project-confirm-title">¿Eliminar este proyecto?</h2>
+        <p>Se eliminará «{confirmProject.name}». Los datasets asociados conservarán sus archivos y no se eliminarán.</p>
+        <div className="nf-confirm-actions"><button className="nf-modal-secondary" onClick={()=>setConfirmProject(null)}>Cancelar</button><button className="nf-modal-danger" disabled={busy} onClick={()=>void removeProject(confirmProject)}>{busy ? "Eliminando…" : "Sí, eliminar proyecto"}</button></div>
+      </section>
+    </div>}
   </section>;
 }
