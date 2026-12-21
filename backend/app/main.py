@@ -307,15 +307,31 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest):
         model.eval()
         with torch.no_grad():
             values = torch.tensor([[payload.x, payload.y]], dtype=torch.float32)
-            output = model(values)
+            linear_layers = [layer for layer in model if isinstance(layer, torch.nn.Linear)]
+            activation_layers = [layer for layer in model if not isinstance(layer, torch.nn.Linear)]
+            current = values
+            activations = [current[0].tolist()]
+            for index, linear in enumerate(linear_layers):
+                current = linear(current)
+                if index < len(activation_layers):
+                    current = activation_layers[index](current)
+                activations.append(current[0].tolist())
+            output = current
+            display_sizes = [min(len(layer_values), 12) for layer_values in activations]
+            display_activations = [[round(float(value), 5) for value in layer_values[:display_sizes[index]]] for index, layer_values in enumerate(activations)]
+            connections = []
+            for index, linear in enumerate(linear_layers):
+                weights = linear.weight.detach()[:display_sizes[index + 1], :display_sizes[index]].cpu()
+                edges = []
+                for target in range(weights.shape[0]):
+                    for source in range(weights.shape[1]):
+                        edges.append({"from": source, "to": target, "weight": round(float(weights[target, source]), 5)})
+                connections.append(edges)
+            network = {"layer_sizes": display_sizes, "activations": display_activations, "connections": connections}
             if task == "regression":
-                return {
-                    "model_id": str(model_id),
-                    "input": {"x": payload.x, "y": payload.y},
-                    "task": "regression",
-                    "predicted_value": round(float(output[0, 0]), 6),
-                }
+                return {"model_id": str(model_id), "input": {"x": payload.x, "y": payload.y}, "task": "regression", "predicted_value": round(float(output[0, 0]), 6), "network": network}
             probabilities = torch.softmax(output, dim=1)[0].tolist()
+            network["activations"][-1] = [round(float(value), 5) for value in probabilities[:display_sizes[-1]]]
     except HTTPException:
         raise
     except Exception as exc:
@@ -333,4 +349,5 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest):
             {"label": labels[index], "probability": round(float(probability) * 100, 2)}
             for index, probability in enumerate(probabilities)
         ],
+        "network": network,
     }
