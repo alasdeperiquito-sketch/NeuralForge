@@ -1,29 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, BrainCircuit, Cpu, Gauge, Play, RefreshCw, Layers3, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useTraining, type TrainingJob as Job } from "../training/TrainingContext";
 
 const API = "https://neuralforge-api-qtzm.onrender.com";
 
-type NetworkSnapshot = {
-  layer_sizes: number[];
-  activations: number[][];
-  connections: Array<Array<{ from: number; to: number; weight: number }>>;
-};
-type Job = {
-  id: string;
-  model_id?: string;
-  status: "queued" | "running" | "completed" | "failed";
-  name: string;
-  dataset: string;
-  epochs: number;
-  epoch: number;
-  progress: number;
-  loss: number | null;
-  accuracy: number | null;
-  rmse?: number | null;
-  network: NetworkSnapshot | null;
-  error?: string;
-};
 
 function NetworkVisualizer({ network, epoch }: { network: NetworkSnapshot | null; epoch: number }) {
   const layout = useMemo(() => {
@@ -85,17 +66,30 @@ function NetworkVisualizer({ network, epoch }: { network: NetworkSnapshot | null
   );
 }
 
+function useSessionState<T>(key: string, initialValue: T) {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const saved = sessionStorage.getItem("neuralforge.trainingForm." + key);
+      return saved ? JSON.parse(saved) as T : initialValue;
+    } catch { return initialValue; }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem("neuralforge.trainingForm." + key, JSON.stringify(value)); } catch { /* Optional cache. */ }
+  }, [key, value]);
+  return [value, setValue] as const;
+}
+
 export default function TrainingPage() {
-  const [name, setName] = useState("Mi primera red");
-  const [dataset, setDataset] = useState("xor");
-  const [hiddenLayers, setHiddenLayers] = useState("16, 16");
-  const [activation, setActivation] = useState("relu");
-  const [optimizer, setOptimizer] = useState("adam");
-  const [epochs, setEpochs] = useState(40);
-  const [learningRate, setLearningRate] = useState("0.01");
-  const [inputFeatures, setInputFeatures] = useState(2);
-  const [outputFeatures, setOutputFeatures] = useState(2);
-  const [job, setJob] = useState<Job | null>(null);
+  const [name, setName] = useSessionState("name", "Mi primera red");
+  const [dataset, setDataset] = useSessionState("dataset", "xor");
+  const [hiddenLayers, setHiddenLayers] = useSessionState("hiddenLayers", "16, 16");
+  const [activation, setActivation] = useSessionState("activation", "relu");
+  const [optimizer, setOptimizer] = useSessionState("optimizer", "adam");
+  const [epochs, setEpochs] = useSessionState("epochs", 40);
+  const [learningRate, setLearningRate] = useSessionState("learningRate", "0.01");
+  const [inputFeatures, setInputFeatures] = useSessionState("inputFeatures", 2);
+  const [outputFeatures, setOutputFeatures] = useSessionState("outputFeatures", 2);
+  const { job, setJob } = useTraining();
   const [apiState, setApiState] = useState<"checking" | "online" | "offline">("checking");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Conectando con el motor PyTorch…");
@@ -113,22 +107,7 @@ export default function TrainingPage() {
   }
   useEffect(() => { checkEngine(); }, []);
 
-  useEffect(() => {
-    if (!job || !["queued", "running"].includes(job.status)) return;
-    const timer = window.setInterval(async () => {
-      try {
-        const response = await fetch(`${API}/api/training/custom-runs/${job.id}`);
-        if (!response.ok) throw new Error("No se pudo consultar la ejecución");
-        const updated: Job = await response.json();
-        setJob(updated);
-        if (updated.status === "completed") setMessage("¡Entrenamiento completado y modelo guardado!");
-        if (updated.status === "failed") setMessage(updated.error || "El entrenamiento ha fallado.");
-      } catch {
-        setMessage("Se perdió la conexión al consultar el progreso.");
-      }
-    }, 850);
-    return () => window.clearInterval(timer);
-  }, [job?.id, job?.status]);
+
 
   async function startTraining() {
     const layers = hiddenLayers.split(",").map(value => Number(value.trim()));
