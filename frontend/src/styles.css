@@ -14,3 +14,42 @@
 
 /* PyTorch training monitor */
 .training-config,.training-results{margin-top:18px}.training-panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:18px}.training-panel-heading h2{margin:0 0 5px}.training-panel-heading p{margin:0;color:#85859a;font-size:10px}.engine-pill,.job-status{display:inline-flex;align-items:center;gap:7px;padding:6px 9px;border-radius:20px;border:1px solid #39364e;color:#a8a4bb;font-size:9px;white-space:nowrap}.engine-pill i{width:6px;height:6px;border-radius:50%;background:#a78bfa}.engine-pill.online{color:#77dcb6;border-color:#285c4c}.engine-pill.online i{background:#52d6a4}.engine-pill.offline{color:#e5a0ae;border-color:#613b49}.engine-pill.offline i{background:#dc8299}.training-config label{display:block;margin:14px 0 7px;color:#a8a5ba;font-size:10px}.training-config select{width:100%;padding:10px;background:#11111b;border:1px solid #353248;border-radius:6px;color:#d4c9ed;font-size:11px}.training-config input[type=range]{width:100%;accent-color:#9c79e8}.training-range-labels,.training-progress-label{display:flex;justify-content:space-between;color:#79778d;font-size:9px}.training-config .primary-action{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;padding:11px 16px}.training-config .primary-action:disabled{opacity:.5;cursor:not-allowed}.training-message{margin:12px 0 0;color:#9b97ac;font-size:10px}.training-progress-track{height:8px;border-radius:10px;background:#252336;overflow:hidden}.training-progress-track div{height:100%;background:linear-gradient(90deg,#7854ca,#4c9bdf);border-radius:10px;transition:width .25s}.training-progress-label{margin-top:8px}.training-result-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px}.training-result-grid>div{display:flex;flex-direction:column;gap:7px;padding:12px;background:#12121d;border:1px solid #29283a;border-radius:7px}.training-result-grid small{color:#85839a;font-size:9px}.training-result-grid strong{color:#d8c8ff;font-size:16px}.job-status.completed{color:#77dcb6;border-color:#285c4c}.job-status.failed{color:#e5a0ae;border-color:#613b49}.training-job-id{font:9px 'DM Mono',monospace!important}.training-error{color:#e5a0ae;font-size:10px}.training-footnote{display:flex;align-items:center;gap:8px;margin-top:14px;color:#77758b;font-size:9px}
+
+/* Saved models and interactive inference playground */
+.models-page-heading,.playground-title{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.models-refresh,.models-back{display:inline-flex;align-items:center;gap:7px;color:#cdbbff;background:#211b31;border:1px solid #44365f;border-radius:6px;padding:8px 11px;font-size:10px;text-decoration:none}
+.models-refresh:disabled{opacity:.5}
+.models-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:18px 0}
+.models-summary>div{display:grid;grid-template-columns:22px 1fr;gap:4px 9px;align-items:center;padding:14px;background:#11111c;border:1px solid #29283a;border-radius:8px;color:#a78bfa}
+.models-summary span{font-size:10px;color:#89879c}
+.models-summary b{grid-column:2;font-size:12px;color:#e5e1f0}
+.models-empty{min-height:180px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;text-align:center;color:#a78bfa}
+.models-empty h3{margin:0;color:#e8e5f1;font-size:13px}
+.models-empty p,.models-note{max-width:560px;color:#85839a;font-size:10px;line-height:1.7}
+.models-empty a,.saved-model-row>a{display:inline-flex;align-items:center;gap:6px;color:#cdbbff;text-decoration:none;font-size:10px}
+.models-error{padding:20px;border:1px solid #603b4a;background:#21151e;border-radius:8px;color:#e6a8b8}
+.models-error p{font-size:11px}
+.models-error button{padding:7px 10px;border:1px solid #75495b;border-radius:5px;color:#f0c4d0;font-size:10px}
+.saved-model-row{gap:14px}
+.saved-model-row>span{white-space:nowrap}
+.playground-page>.models-back{margin-bottom:20px}
+.playground-ready{padding:6px 9px;border:1px solid #285c4c;border-radius:20px;color:#77dcb6;font-size:9px;white-space:nowrap}
+.playground-grid{display:grid;grid-template-columns:minmax(260px,.8fr) minmax(280px,1.2fr);gap:14px}
+.playground-form h2,.prediction-panel h2{margin:0 0 7px;font-size:14px}
+.playground-form>p{font-size:10px;color:#9290a5;line-height:1.6}
+.playground-form input{width:100%;max-width:none}
+.playground-hint{display:block;margin-top:8px;color:#77758b;font-size:9px}
+.prediction-panel{min-height:300px}
+.prediction-empty{height:220px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:#8f79c4;text-align:center}
+.prediction-empty p{max-width:230px;font-size:10px;color:#85839a;line-height:1.6}
+.prediction-caption{display:block;margin-top:25px;color:#85839a;font-size:9px;letter-spacing:1.2px}
+.prediction-inside,.prediction-outside{display:block;margin-top:8px;font-size:32px}
+.prediction-inside{color:#69d7ad}
+.prediction-outside{color:#f0b06e}
+.prediction-coordinates{color:#85839a;font:10px 'DM Mono',monospace}
+.probability-list{display:flex;flex-direction:column;gap:15px;margin-top:22px}
+.probability-list>div>div:first-child{display:flex;justify-content:space-between;margin-bottom:7px;font-size:10px;color:#aaa7bb}
+.probability-list b{color:#e6e1f2}
+.probability-track{height:7px;background:#29263a;border-radius:8px;overflow:hidden}
+.probability-track i{display:block;height:100%;background:linear-gradient(90deg,#7954c9,#58a7df);border-radius:8px}
+@media(max-width:720px){.playground-grid{grid-template-columns:1fr}.models-page-heading,.playground-title{flex-direction:column}.saved-model-row{flex-wrap:wrap}.saved-model-row>div{min-width:170px}}
