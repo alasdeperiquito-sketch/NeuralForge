@@ -24,6 +24,19 @@ export default function TextLabPage() {
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+    fetch(`${API}/api/text/jobs`).then(async response => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "No se pudieron recuperar los entrenamientos.");
+      if (!cancelled) {
+        const active = (data as Job[]).find(item => ["queued", "running"].includes(item.status));
+        if (active) setJob(active);
+      }
+    }).catch(error => { if (!cancelled) setMessage(error instanceof Error ? error.message : "Error recuperando trabajos."); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
     if (!job || !["queued", "running"].includes(job.status)) return;
     let cancelled = false;
     const poll = async () => {
