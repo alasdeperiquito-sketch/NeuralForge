@@ -229,3 +229,79 @@
 @keyframes nfToastIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:translateX(0)}}
 @media(max-width:600px){.nf-toast-stack{right:12px;bottom:36px;width:calc(100vw - 24px)}.nf-confirm-modal{padding:20px}.nf-confirm-actions button{flex:1}}
 @media(prefers-reduced-motion:reduce){.nf-modal-backdrop,.nf-confirm-modal,.nf-toast{animation:none}}
+
+
+/* NeuralForge v0.4 — grouped navigation and community */
+.nf-sidebar{overflow-y:auto;gap:12px}
+.nf-side-group{display:grid;gap:3px}
+.nf-side-label{padding:7px 11px 5px;font-size:9px;font-weight:750;letter-spacing:1.35px;color:#77768c}
+.nf-link{min-height:38px;height:auto;padding-top:8px;padding-bottom:8px;line-height:1.25}
+.nf-link span{min-width:0}
+.nf-sidebar-foot{flex-shrink:0;background:#101019}
+.community-hero{display:flex;align-items:center;gap:16px;padding:24px;border:1px solid #3c3154;border-radius:16px;background:radial-gradient(circle at 8% 0%,rgba(124,85,190,.2),transparent 40%),linear-gradient(130deg,#171522,#11111c);margin:18px 0}
+.community-hero-icon{width:54px;height:54px;flex:0 0 54px;border-radius:16px;display:grid;place-items:center;color:#d4c2ff;background:#2c2141;border:1px solid #594476}
+.community-hero-copy{flex:1;min-width:0}
+.community-eyebrow{display:flex;align-items:center;gap:6px;color:#bda1f4;font-size:9px;letter-spacing:1.3px;font-weight:750;margin-bottom:8px}
+.community-hero h1{font-size:25px;margin:0 0 6px}
+.community-hero p{margin:0;color:#a6a0b7;font-size:12px;line-height:1.6}
+.community-compose-trigger{margin:0;white-space:nowrap}
+.community-safety-note,.community-footer-note{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid #293d39;background:#101d1b;border-radius:10px;color:#9ccbb9;font-size:11px;line-height:1.65}
+.community-safety-note svg,.community-footer-note svg{flex:0 0 auto;margin-top:1px}
+.community-notice{padding:11px 13px;border:1px solid #285342;background:#10241d;border-radius:9px;color:#9de5c7;font-size:12px}
+.community-composer{margin-top:16px;padding:20px}
+.community-panel-heading,.community-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.community-panel-heading h2,.community-toolbar h2{margin:0 0 5px;font-size:15px;color:#ece8f5}
+.community-panel-heading p,.community-toolbar p{margin:0;color:#89859d;font-size:11px}
+.community-composer label,.community-dialog label{display:block;margin:14px 0 6px;color:#b8b2c8;font-size:11px}
+.community-composer input,.community-composer select,.community-composer textarea,.community-dialog select,.community-dialog textarea{display:block;width:100%;margin-top:7px;padding:11px 12px;border:1px solid #38344b;border-radius:8px;background:#0b0b13;color:#eee;font:inherit;font-size:12px;outline:none}
+.community-composer input:focus,.community-composer select:focus,.community-composer textarea:focus,.community-dialog select:focus,.community-dialog textarea:focus{border-color:#8f70ca;box-shadow:0 0 0 3px #8f70ca22}
+.community-composer textarea,.community-dialog textarea{resize:vertical;line-height:1.6}
+.community-compose-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
+.community-compose-footer small{font-size:10px;color:#858096}
+.community-compose-footer .primary-action{margin:0}
+.community-toolbar{margin:24px 0 12px}
+.community-filters{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}
+.community-filters button{padding:8px 13px;border:1px solid #343147;border-radius:999px;color:#aaa5bb;background:#14131e;font-size:11px}
+.community-filters button.active{border-color:#7458a6;background:#2a2140;color:#e4d7ff}
+.community-feed{display:grid;gap:12px}
+.community-post{padding:18px 20px;margin:0}
+.community-post-top{display:flex;align-items:center;gap:10px}
+.community-author-avatar{width:36px;height:36px;flex:0 0 36px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(145deg,#4b3473,#233b59);border:1px solid #66518b;color:#f0e9ff;font-size:13px;font-weight:750}
+.community-author{display:grid;gap:4px;flex:1;min-width:0}
+.community-author b{font-size:12px;color:#e9e4f2}
+.community-author small{font-size:10px;color:#817d93}
+.community-category{padding:5px 9px;border-radius:999px;font-size:9px;font-weight:700;border:1px solid #48405f;background:#211c30;color:#c7b2f3}
+.community-category.tip{border-color:#31574b;background:#142820;color:#9de5c7}
+.community-category.question{border-color:#35506c;background:#152334;color:#9bc9f5}
+.community-post h3{margin:15px 0 7px;font-size:15px;color:#f0edf7}
+.community-post-body{margin:0;color:#b4aec2;font-size:12px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+.community-post-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #29283a;margin-top:15px;padding-top:12px}
+.community-like-count{display:flex;align-items:center;gap:6px;color:#8e899f;font-size:10px}
+.community-post-action-buttons{display:flex;gap:7px;flex-wrap:wrap}
+.community-post-action-buttons button{display:inline-flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid #39344c;border-radius:7px;color:#aaa5bb;font-size:10px}
+.community-post-action-buttons button:hover{background:#211c30;color:#e4d7ff}
+.community-post-action-buttons button.liked{border-color:#75445e;background:#301c2a;color:#ffb1c8}
+.community-empty{padding:42px 20px;text-align:center;color:#b89cf0}
+.community-empty h3{margin:13px 0 7px;color:#e8e4f0;font-size:15px}
+.community-empty p{max-width:430px;margin:0 auto 12px;line-height:1.7}
+.community-empty .primary-action{margin-top:8px}
+.community-footer-note{margin-top:16px;border-color:#353149;background:#15131f;color:#a9a2bb}
+.community-dialog form{margin-top:12px}
+.community-dialog .nf-confirm-actions{margin-top:18px}
+@media(max-width:850px){
+ .nf-sidebar{gap:9px}
+ .nf-side-group{gap:4px}
+ .nf-side-label{font-size:0;padding:3px 0;height:5px}
+ .nf-link{min-height:39px}
+ .nf-link span{display:none}
+}
+@media(max-width:600px){
+ .community-hero{align-items:flex-start;flex-wrap:wrap;padding:18px}
+ .community-hero-copy{flex-basis:calc(100% - 72px)}
+ .community-compose-trigger{width:100%;justify-content:center}
+ .community-hero h1{font-size:21px}
+ .community-post{padding:15px}
+ .community-post-actions{align-items:flex-start;flex-direction:column}
+ .community-compose-footer{align-items:flex-start;flex-direction:column}
+ .community-compose-footer .primary-action{align-self:stretch;justify-content:center}
+}
