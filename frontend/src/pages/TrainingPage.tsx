@@ -34,7 +34,6 @@ function NetworkVisualizer({ network, epoch }: { network: NetworkSnapshot | null
     const right = 62;
     const top = 42;
     const bottom = 38;
-    const maxNodes = Math.max(...network.layer_sizes);
     const positions = network.layer_sizes.map((count, layer) => {
       const x = network.layer_sizes.length === 1
         ? width / 2
@@ -46,7 +45,7 @@ function NetworkVisualizer({ network, epoch }: { network: NetworkSnapshot | null
     });
     const allWeights = network.connections.flatMap(layer => layer.map(edge => Math.abs(edge.weight)));
     const maxWeight = Math.max(0.001, ...allWeights);
-    return { width, height, positions, maxWeight, maxNodes };
+    return { width, height, positions, maxWeight };
   }, [network]);
 
   if (!network || !layout) {
