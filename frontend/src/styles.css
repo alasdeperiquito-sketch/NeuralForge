@@ -107,3 +107,18 @@
 @keyframes neuronPulse { from { opacity:.78; } to { opacity:1; } }
 
 .nf-account-link{display:inline-flex;align-items:center;gap:8px;color:#c9c5d6;text-decoration:none;margin-left:10px;font-size:11px}.nf-account-link:hover{color:#d8c6ff}
+
+
+/* Model deletion confirmation */
+.saved-model-row{position:relative}
+.model-delete-trigger{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex:0 0 30px;border:1px solid #493244;border-radius:6px;background:#1a121b;color:#d69aaa;cursor:pointer}
+.model-delete-trigger:hover{border-color:#b65b76;background:#28151e;color:#ff9caf}
+.model-delete-confirm{position:absolute;z-index:5;right:8px;top:calc(100% - 2px);width:min(310px,calc(100vw - 56px));padding:14px;background:#17141f;border:1px solid #6d4b68;border-radius:9px;box-shadow:0 12px 35px #0009}
+.model-delete-confirm-title{display:flex;align-items:center;gap:7px;color:#f0c4d0;font-size:12px;font-weight:700}
+.model-delete-confirm p{margin:8px 0 12px;color:#aaa4b5;font-size:10px;line-height:1.55}
+.model-delete-actions{display:flex;justify-content:flex-end;gap:7px}
+.model-delete-actions button{display:inline-flex;align-items:center;gap:5px;padding:7px 9px;border:1px solid #3b3749;border-radius:5px;background:#211e2c;color:#d9d4e5;font-size:10px;cursor:pointer}
+.model-delete-actions button.danger{border-color:#8e4058;background:#592337;color:#ffe5eb}
+.model-delete-actions button:disabled{opacity:.55;cursor:wait}
+.model-delete-error{display:block;margin:0 0 9px;color:#ff9caf;font-size:10px}
+@media(max-width:720px){.saved-model-row{position:relative}.model-delete-confirm{right:0}}
