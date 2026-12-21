@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDownToLine, Cloud, File, FileImage, FileText, FileUp, FolderOpen, RefreshCw, Trash2, Upload, X } from "lucide-react";
+import { ArrowDownToLine, Cloud, Database, File, FileImage, FileText, FileUp, FolderOpen, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthContext";
