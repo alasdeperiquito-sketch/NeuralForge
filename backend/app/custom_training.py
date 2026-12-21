@@ -25,6 +25,8 @@ class CustomTrainingRequest(BaseModel):
     optimizer: Literal["adam", "sgd"] = "adam"
     epochs: int = Field(default=40, ge=1, le=200)
     learning_rate: float = Field(default=0.01, ge=0.0001, le=0.1)
+    input_features: int = Field(default=2, ge=1, le=16)
+    output_features: int = Field(default=2, ge=1, le=10)
 
 
 def db_connection():
@@ -34,33 +36,45 @@ def db_connection():
     return psycopg.connect(url, sslmode="require", connect_timeout=8)
 
 
-def make_dataset(kind: str, count: int = 1200):
+def make_dataset(kind: str, count: int = 1200, input_features: int = 2, output_features: int = 2):
     generator = torch.Generator().manual_seed(42)
-    if kind == "xor":
-        x = torch.rand((count, 2), generator=generator) * 2 - 1
-        y = ((x[:, 0] * x[:, 1]) > 0).long()
-        return x, y, "classification", ["Cuadrante A", "Cuadrante B"]
-    if kind == "circles":
-        x = torch.rand((count, 2), generator=generator) * 2 - 1
-        y = (torch.linalg.vector_norm(x, dim=1) > 0.58).long()
-        return x, y, "classification", ["Interior", "Exterior"]
-    if kind == "spiral":
+    base = torch.rand((count, 2), generator=generator) * 2 - 1
+    if kind == "spiral" and output_features == 2:
         half = count // 2
-        parts = []
-        labels = []
+        parts, labels = [], []
         for cls in (0, 1):
             t = torch.rand(half, generator=generator) * (math.pi * 4)
             radius = t / (math.pi * 4)
             angle = t + cls * math.pi
             points = torch.stack((radius * torch.cos(angle), radius * torch.sin(angle)), dim=1)
-            noise = torch.randn((half, 2), generator=generator) * 0.06
-            parts.append(points + noise)
+            parts.append(points + torch.randn((half, 2), generator=generator) * 0.06)
             labels.append(torch.full((half,), cls, dtype=torch.long))
-        return torch.cat(parts), torch.cat(labels), "classification", ["Espiral 1", "Espiral 2"]
-    x = torch.rand((count, 2), generator=generator) * 2 - 1
-    y = (torch.sin(math.pi * x[:, 0]) * torch.cos(math.pi * x[:, 1])).unsqueeze(1)
-    return x, y, "regression", ["Valor predicho"]
-
+        base, targets = torch.cat(parts), torch.cat(labels)
+    elif kind == "xor":
+        targets = ((base[:, 0] * base[:, 1]) > 0).long()
+    elif kind == "circles":
+        targets = (torch.linalg.vector_norm(base, dim=1) > 0.58).long()
+    elif kind == "spiral":
+        angles = torch.atan2(base[:, 1], base[:, 0])
+        targets = torch.remainder(torch.floor((angles + math.pi) / (2 * math.pi) * output_features), output_features).long()
+    else:
+        extra_targets = []
+        for index in range(output_features):
+            frequency = index + 1
+            extra_targets.append(torch.sin(math.pi * frequency * base[:, 0]) * torch.cos(math.pi * frequency * base[:, 1]))
+        targets = torch.stack(extra_targets, dim=1)
+    if input_features > 2:
+        extra = torch.rand((count, input_features - 2), generator=generator) * 2 - 1
+        features = torch.cat((base, extra), dim=1)
+    else:
+        features = base[:, :input_features]
+    if kind != "regression":
+        if output_features > 2 and kind != "spiral":
+            angle = torch.atan2(base[:, 1], base[:, 0])
+            targets = torch.remainder(torch.floor((angle + math.pi) / (2 * math.pi) * output_features), output_features).long()
+        labels = [f"Clase {index + 1}" for index in range(output_features)]
+        return features, targets, "classification", labels
+    return features, targets, "regression", [f"Salida {index + 1}" for index in range(output_features)]
 
 def activation_layer(name: str):
     return {
@@ -71,9 +85,10 @@ def activation_layer(name: str):
     }[name]()
 
 
-def build_network(hidden_layers: list[int], activation: str, task: str):
+def build_network(hidden_layers: list[int], activation: str, task: str, input_features: int = 2, output_features: int | None = None):
     modules: list[torch.nn.Module] = []
-    sizes = [2, *hidden_layers, 1 if task == "regression" else 2]
+    output_size = output_features if output_features is not None else (1 if task == "regression" else 2)
+    sizes = [input_features, *hidden_layers, output_size]
     for index in range(len(sizes) - 1):
         modules.append(torch.nn.Linear(sizes[index], sizes[index + 1]))
         if index < len(sizes) - 2:
@@ -134,8 +149,8 @@ def save_custom_model(model_id, name, model, architecture, metrics):
 
 def run_custom_training(job_id: str, model_id: str, payload: CustomTrainingRequest):
     try:
-        features, labels, task, class_labels = make_dataset(payload.dataset)
-        model, sizes = build_network(payload.hidden_layers, payload.activation, task)
+        features, labels, task, class_labels = make_dataset(payload.dataset, input_features=payload.input_features, output_features=payload.output_features)
+        model, sizes = build_network(payload.hidden_layers, payload.activation, task, payload.input_features, payload.output_features)
         optimizer_class = torch.optim.Adam if payload.optimizer == "adam" else torch.optim.SGD
         optimizer = optimizer_class(model.parameters(), lr=payload.learning_rate)
         loss_fn = torch.nn.MSELoss() if task == "regression" else torch.nn.CrossEntropyLoss()
@@ -170,7 +185,7 @@ def run_custom_training(job_id: str, model_id: str, payload: CustomTrainingReque
                 })
 
         architecture = {
-            "input_features": 2,
+            "input_features": payload.input_features,
             "hidden_layers": payload.hidden_layers,
             "activation": payload.activation,
             "output_features": sizes[-1],
@@ -207,6 +222,10 @@ def run_custom_training(job_id: str, model_id: str, payload: CustomTrainingReque
 async def create_custom_training(payload: CustomTrainingRequest):
     if not os.getenv("DATABASE_URL"):
         raise HTTPException(status_code=503, detail="Configura DATABASE_URL para guardar los modelos.")
+    if payload.dataset == "regression" and payload.output_features < 1:
+        raise HTTPException(status_code=422, detail="La regresión necesita al menos una salida.")
+    if payload.dataset != "regression" and payload.output_features < 2:
+        raise HTTPException(status_code=422, detail="La clasificación necesita al menos dos salidas (clases).")
     if any(width < 2 or width > 64 for width in payload.hidden_layers):
         raise HTTPException(status_code=422, detail="Cada capa oculta debe tener entre 2 y 64 neuronas.")
     with jobs_lock:
