@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BookOpen, BrainCircuit, FileText, Play, Sparkles, WandSparkles } from "lucide-react";
 
 const API = "https://neuralforge-api-qtzm.onrender.com";
-type Job = { id: string; name: string; status: string; epoch: number; epochs: number; progress: number; loss: number | null; validation_loss: number | null; vocab_size?: number; error?: string };
+type Job = { id: string; model_id?: string; name: string; status: string; epoch: number; epochs: number; progress: number; loss: number | null; validation_loss: number | null; vocab_size?: number; error?: string };
 const field: React.CSSProperties = { width: "100%", background: "#0b0b13", color: "#eee", border: "1px solid #343247", borderRadius: 7, padding: "10px 12px", fontSize: 12 };
 const label: React.CSSProperties = { display: "block", color: "#bcb8ce", fontSize: 11, marginBottom: 7 };
 const panel: React.CSSProperties = { background: "#11111c", border: "1px solid #28283a", borderRadius: 10, padding: 18 };
@@ -115,6 +115,7 @@ export default function TextLabPage() {
       <div style={{ height: 8, background: "#29283a", borderRadius: 20, overflow: "hidden", margin: "12px 0" }}><div style={{ width: `${job.progress}%`, height: "100%", background: "linear-gradient(90deg,#6543a3,#38bdf8)", transition: "width .3s" }}/></div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 22, color: "#a6a2b8", fontSize: 11 }}><span>Época: {job.epoch}/{job.epochs}</span><span>Training loss: {job.loss ?? "—"}</span><span>Validation loss: {job.validation_loss ?? "—"}</span><span>Vocabulario: {job.vocab_size ?? "—"}</span></div>
       {job.error && <p style={{ color: "#fb7185", fontSize: 12 }}>{job.error}</p>}
+      {job.status === "completed" && job.model_id && <a href={`/models/${job.model_id}`} style={{ display: "inline-block", marginTop: 12, color: "#c5a9ff" }}>Abrir modelo guardado en la biblioteca →</a>}
     </div>}
     <div style={{ ...panel, marginTop: 16 }}>
       <h2 style={{ fontSize: 14, margin: "0 0 7px" }}><WandSparkles size={15} style={{ verticalAlign: "middle", marginRight: 7 }}/>4. Text Playground</h2>
