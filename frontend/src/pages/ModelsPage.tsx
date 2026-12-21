@@ -1,3 +1,4 @@
+import { apiFetch } from "../lib/api";
 import { useEffect, useState } from "react";
 import { BrainCircuit, Database, ExternalLink, RefreshCw, Trash2, X, AlertTriangle } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -25,11 +26,12 @@ export default function ModelsPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(`${API}/api/models`);
+      const response = await apiFetch(`${API}/api/models`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo cargar la biblioteca.");
       setModels(data.models);
     } catch (err) {
+      setModels([]);
       setError(err instanceof Error ? err.message : "Error de conexión con el motor.");
     } finally {
       setLoading(false);
@@ -42,7 +44,7 @@ export default function ModelsPage() {
     setDeletingId(model.id);
     setDeleteError("");
     try {
-      const response = await fetch(`${API}/api/models/${model.id}`, { method: "DELETE" });
+      const response = await apiFetch(`${API}/api/models/${model.id}`, { method: "DELETE" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudo eliminar el modelo.");
       setModels(current => current.filter(item => item.id !== model.id));
