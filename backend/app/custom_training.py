@@ -177,8 +177,8 @@ def claim_job():
     with db_connection() as connection, connection.cursor() as cursor:
         cursor.execute(
             """select id from public.neuralforge_training_jobs
-               where status='queued' order by created_at
-               for update skip locked limit 1"""
+               where status='queued' order by created_at limit 1
+               for update skip locked"""
         )
         selected = cursor.fetchone()
         if not selected:
@@ -212,7 +212,7 @@ def update_progress(job_id, **values):
 
 def current_status(job_id):
     with db_connection() as connection, connection.cursor() as cursor:
-        cursor.execute("select status, checkpoint from public.neuralforge_training_jobs where id=%s", (job_id,))
+        cursor.execute("select status from public.neuralforge_training_jobs where id=%s", (job_id,))
         return cursor.fetchone()
 
 
@@ -253,7 +253,7 @@ def run_claimed_job(row):
     loss_fn = torch.nn.MSELoss() if task == "regression" else torch.nn.CrossEntropyLoss()
     start_epoch = 0
     status = current_status(job_id)
-    checkpoint = status["checkpoint"] if status else None
+    checkpoint = row["checkpoint"] if row else None
     if checkpoint:
         saved = torch.load(io.BytesIO(checkpoint), map_location="cpu", weights_only=False)
         model.load_state_dict(saved["model"])
