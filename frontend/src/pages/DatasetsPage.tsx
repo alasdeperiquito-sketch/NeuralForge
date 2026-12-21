@@ -141,8 +141,8 @@ export default function DatasetsPage() {
     const { data, error } = await supabase.storage.from("user-datasets").download(item.storage_path);
     if (error || !data) { setCloudMessage("No se pudo descargar el dataset: " + (error?.message ?? "archivo vacío")); return; }
     const file = new File([data], item.name, { type: item.format === "CSV" ? "text/csv" : "application/json" });
-    setSavedDatasetId(item.id);
     await importFile(file, false);
+    setSavedDatasetId(item.id);
     setCloudMessage("✓ Dataset recuperado desde tu cuenta.");
   }
 
