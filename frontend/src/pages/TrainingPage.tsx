@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, BrainCircuit, Cpu, Gauge, Play, RefreshCw, Layers3, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useTraining, type NetworkSnapshot } from "../training/TrainingContext";
+import { getPreferences } from "../lib/preferences";
 
 const API = "https://neuralforge-api-qtzm.onrender.com";
 
@@ -80,13 +81,14 @@ function useSessionState<T>(key: string, initialValue: T) {
 }
 
 export default function TrainingPage() {
+  const preferences = getPreferences();
   const [name, setName] = useSessionState("name", "Mi primera red");
-  const [dataset, setDataset] = useSessionState("dataset", "xor");
-  const [hiddenLayers, setHiddenLayers] = useSessionState("hiddenLayers", "16, 16");
-  const [activation, setActivation] = useSessionState("activation", "relu");
-  const [optimizer, setOptimizer] = useSessionState("optimizer", "adam");
-  const [epochs, setEpochs] = useSessionState("epochs", 40);
-  const [learningRate, setLearningRate] = useSessionState("learningRate", "0.01");
+  const [dataset, setDataset] = useSessionState("dataset", preferences.defaultDataset);
+  const [hiddenLayers, setHiddenLayers] = useSessionState("hiddenLayers", preferences.defaultHiddenLayers);
+  const [activation, setActivation] = useSessionState("activation", preferences.defaultActivation);
+  const [optimizer, setOptimizer] = useSessionState("optimizer", preferences.defaultOptimizer);
+  const [epochs, setEpochs] = useSessionState("epochs", preferences.defaultEpochs);
+  const [learningRate, setLearningRate] = useSessionState("learningRate", preferences.defaultLearningRate);
   const [inputFeatures, setInputFeatures] = useSessionState("inputFeatures", 2);
   const [outputFeatures, setOutputFeatures] = useSessionState("outputFeatures", 2);
   const { job, setJob } = useTraining();
