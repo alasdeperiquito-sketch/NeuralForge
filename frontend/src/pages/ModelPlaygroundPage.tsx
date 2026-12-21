@@ -6,14 +6,14 @@ const API = "https://neuralforge-api-qtzm.onrender.com";
 type NetworkData = { layer_sizes:number[]; activations:number[][]; connections:Array<Array<{from:number;to:number;weight:number}>> };
 type ModelInfo = {
  id:string; name:string; model_type:string;
- architecture:{layers?:number[]|Array<{type:string;in_features?:number;out_features?:number}>;hidden_layers?:number[];activation?:string;dataset?:string;task?:string;class_labels?:string[]};
+ architecture:{layers?:number[]|Array<{type:string;in_features?:number;out_features?:number}>;input_features?:number;output_features?:number;hidden_layers?:number[];activation?:string;dataset?:string;task?:string;class_labels?:string[]};
  metrics:{epochs?:number;loss?:number;accuracy?:number|null;rmse?:number|null}; created_at:string;
 };
-type Prediction = {task?:string;predicted_class?:string;predicted_value?:number;probabilities?:Array<{label:string;probability:number}>;input:{x:number;y:number};network?:NetworkData};
+type Prediction = {task?:string;predicted_class?:string;predicted_value?:number;predicted_values?:number[];probabilities?:Array<{label:string;probability:number}>;input:{values:number[]};network?:NetworkData};
 const datasetNames:Record<string,string>={xor:"XOR · Patrones lógicos",circles:"Círculos · Clasificación espacial",spiral:"Espirales · Patrones complejos",regression:"Regresión · Predicción de valores","synthetic-circles":"Círculos · Demo"};
 
 function NeuralNetworkView({network,architecture}:{network?:NetworkData;architecture:ModelInfo["architecture"]}) {
- const raw=Array.isArray(architecture.layers)&&architecture.layers.length&&typeof architecture.layers[0]==="number"?architecture.layers as number[]:[2,...(architecture.hidden_layers??[16,16]),architecture.task==="regression"?1:2];
+ const raw=Array.isArray(architecture.layers)&&architecture.layers.length&&typeof architecture.layers[0]==="number"?architecture.layers as number[]:[architecture.input_features??2,...(architecture.hidden_layers??[16,16]),architecture.output_features??(architecture.task==="regression"?1:2)];
  const sizes=(network?.layer_sizes??raw).map(n=>Math.min(n,12));
  const W=900,H=320,L=55,R=55,T=38,B=40;
  const px=(i:number)=>L+(sizes.length<=1?0:i*(W-L-R)/(sizes.length-1));
@@ -38,15 +38,16 @@ function NeuralNetworkView({network,architecture}:{network?:NetworkData;architec
 export default function ModelPlaygroundPage() {
  const {modelId=""}=useParams();
  const [model,setModel]=useState<ModelInfo|null>(null);
- const [x,setX]=useState("0.2");const [y,setY]=useState("0.2");
+ const [inputValues,setInputValues]=useState<string[]>(["0.2","0.2"]);
  const [prediction,setPrediction]=useState<Prediction|null>(null);
  const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState("");
  useEffect(()=>{let cancelled=false;fetch(API+"/api/models/"+modelId).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se encontró el modelo.");if(!cancelled)setModel(d);}).catch(e=>{if(!cancelled)setError(e instanceof Error?e.message:"Error de conexión.");}).finally(()=>{if(!cancelled)setLoading(false);});return()=>{cancelled=true;};},[modelId]);
- async function runPrediction(event?:React.FormEvent){event?.preventDefault();setBusy(true);setError("");try{const r=await fetch(API+"/api/models/"+modelId+"/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({x:Number(x),y:Number(y)})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se pudo realizar la predicción.");setPrediction(d);}catch(e){setError(e instanceof Error?e.message:"Error de conexión.");}finally{setBusy(false);}}
- useEffect(()=>{if(model)void runPrediction();/* carga una primera inferencia para visualizar los pesos reales */},[model?.id]);
+ async function runPrediction(event?:React.FormEvent){event?.preventDefault();setBusy(true);setError("");try{const r=await fetch(API+"/api/models/"+modelId+"/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({inputs:inputValues.map(Number)})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"No se pudo realizar la predicción.");setPrediction(d);}catch(e){setError(e instanceof Error?e.message:"Error de conexión.");}finally{setBusy(false);}}
+ useEffect(()=>{if(model){setInputValues(Array.from({length:model.architecture.input_features??2},(_,i)=>i<2?"0.2":"0"));}},[model?.id]);
+ useEffect(()=>{if(model && inputValues.length===(model.architecture.input_features??2))void runPrediction();/* primera inferencia */},[model?.id,inputValues.length]);
  if(loading)return <section className="route-page"><p className="page-lead">Cargando modelo…</p></section>;
  if(!model)return <section className="route-page"><Link className="models-back" to="/models"><ArrowLeft size={14}/> Volver a modelos</Link><div className="models-error"><b>No se pudo abrir el modelo</b><p>{error}</p></div></section>;
- const layerSizes=Array.isArray(model.architecture.layers)&&model.architecture.layers.length&&typeof model.architecture.layers[0]==="number"?model.architecture.layers as number[]:[2,...(model.architecture.hidden_layers??[32,32]),model.architecture.task==="regression"?1:2];
+ const layerSizes=Array.isArray(model.architecture.layers)&&model.architecture.layers.length&&typeof model.architecture.layers[0]==="number"?model.architecture.layers as number[]:[model.architecture.input_features??2,...(model.architecture.hidden_layers??[32,32]),model.architecture.output_features??(model.architecture.task==="regression"?1:2)];
  const isRegression=(model.architecture.task??"classification")==="regression";
  const dataset=datasetNames[model.architecture.dataset??"synthetic-circles"]??model.architecture.dataset??"Dataset";
  return <section className="route-page playground-page">
@@ -60,15 +61,14 @@ export default function ModelPlaygroundPage() {
   </div>
   <div className="route-panel neural-playground-panel"><NeuralNetworkView network={prediction?.network} architecture={model.architecture}/></div>
   <div className="playground-grid">
-   <form className="route-panel playground-form" onSubmit={runPrediction}><h2>Probar el modelo</h2><p>Introduce dos valores. La red actualizará sus activaciones con cada predicción.</p>
-    <label htmlFor="point-x">Entrada X</label><input id="point-x" type="number" min="-1" max="1" step="0.01" value={x} onChange={e=>setX(e.target.value)} required/>
-    <label htmlFor="point-y">Entrada Y</label><input id="point-y" type="number" min="-1" max="1" step="0.01" value={y} onChange={e=>setY(e.target.value)} required/>
-    <small className="playground-hint">Rango permitido: −1 a 1</small><button className="primary-action" type="submit" disabled={busy}><Play size={14}/>{busy?"Calculando…":"Ejecutar predicción"}</button>
+   <form className="route-panel playground-form" onSubmit={runPrediction}><h2>Probar el modelo</h2><p>Introduce los valores de entrada. La red actualizará sus activaciones con cada predicción.</p>
+    {inputValues.map((value,index)=><div key={index}><label htmlFor={"model-input-"+index}>Entrada {index+1}</label><input id={"model-input-"+index} type="number" min="-1" max="1" step="0.01" value={value} onChange={e=>setInputValues(current=>current.map((item,i)=>i===index?e.target.value:item))} required/></div>)}
+    <small className="playground-hint">Rango permitido: −1 a 1 · {inputValues.length} entradas</small><button className="primary-action" type="submit" disabled={busy}><Play size={14}/>{busy?"Calculando…":"Ejecutar predicción"}</button>
     {error&&<p className="training-error" role="alert">{error}</p>}
    </form>
    <div className="route-panel prediction-panel"><h2>Resultado de inferencia</h2>
-    {!prediction?<div className="prediction-empty"><FlaskConical size={30}/><p>Preparando la primera inferencia…</p></div>:isRegression?<><span className="prediction-caption">VALOR PREDICHO</span><strong className="prediction-inside">{prediction.predicted_value??"—"}</strong><p className="prediction-coordinates">Entrada ({prediction.input.x}, {prediction.input.y})</p></>:<>
-     <span className="prediction-caption">CLASE PREDICHA</span><strong className="prediction-inside">{prediction.predicted_class}</strong><p className="prediction-coordinates">Entrada ({prediction.input.x}, {prediction.input.y})</p>
+    {!prediction?<div className="prediction-empty"><FlaskConical size={30}/><p>Preparando la primera inferencia…</p></div>:isRegression?<><span className="prediction-caption">VALOR PREDICHO</span><div className="prediction-values">{(prediction.predicted_values??[prediction.predicted_value??0]).map((value,index)=><div key={index}><span>Salida {index+1}</span><strong>{value}</strong></div>)}</div><p className="prediction-coordinates">Entradas: {(prediction.input.values??[]).join(", ")}</p></>:<>
+     <span className="prediction-caption">CLASE PREDICHA</span><strong className="prediction-inside">{prediction.predicted_class}</strong><p className="prediction-coordinates">Entradas: {(prediction.input.values??[]).join(", ")}</p>
      <div className="probability-list">{(prediction.probabilities??[]).map(item=><div key={item.label}><div><span>{item.label}</span><b>{item.probability}%</b></div><div className="probability-track"><i style={{width:item.probability+"%"}}/></div></div>)}</div>
     </>}
    </div>
