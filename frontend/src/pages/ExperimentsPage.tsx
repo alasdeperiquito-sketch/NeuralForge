@@ -99,7 +99,7 @@ export default function ExperimentsPage() {
 
   function createExperiment(event: React.FormEvent) {
     event.preventDefault();
-    const layerSets = architectures.split(";").map(value => value.split(",").map(part => Number(part.trim())));
+    const layerSets = architectures.split(/[;\\n]+/).map(value => value.split(",").map(part => Number(part.trim())));
     const activationList = activations.split(",").map(value => value.trim()).filter(Boolean);
     const rateList = rates.split(",").map(value => Number(value.trim()));
     if (!name.trim()) { setMessage("Escribe un nombre para el estudio."); return; }
