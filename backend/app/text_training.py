@@ -61,11 +61,11 @@ def _train(job_id: str, cfg: dict):
         stoi = {ch: i for i, ch in enumerate(chars)}
         itos = {i: ch for ch, i in stoi.items()}
         encoded = torch.tensor([stoi[ch] for ch in text], dtype=torch.long)
-        split = max(cfg["block_size"] + 2, int(len(encoded) * 0.9))
+        split = int(len(encoded) * 0.8)
         if split >= len(encoded):
             split = len(encoded) - 1
         train_data, val_data = encoded[:split], encoded[split:]
-        if len(train_data) <= cfg["block_size"] or len(val_data) < 2:
+        if len(train_data) <= cfg["block_size"] or len(val_data) <= cfg["block_size"] + 1:
             raise ValueError("Añade más texto: hacen falta suficientes caracteres para entrenamiento y validación.")
         model = CharTransformer(len(chars), cfg["block_size"], cfg["embedding_size"], cfg["attention_heads"], cfg["layers"])
         optimizer = torch.optim.AdamW(model.parameters(), lr=cfg["learning_rate"])
@@ -116,8 +116,11 @@ def _train(job_id: str, cfg: dict):
 async def train_text(payload: TextTrainRequest):
     if payload.embedding_size % payload.attention_heads != 0:
         raise HTTPException(status_code=422, detail="La dimensión de embeddings debe ser divisible por el número de cabezas.")
-    if len(payload.text.strip()) < 200:
-        raise HTTPException(status_code=422, detail="Añade al menos 200 caracteres de texto.")
+    if len(payload.text.strip()) < payload.block_size * 5 + 10:
+        raise HTTPException(status_code=422, detail=f"Para un contexto de {payload.block_size}, añade al menos {payload.block_size * 5 + 10} caracteres para separar entrenamiento y validación.")
+    with _lock:
+        if any(job.get("status") in ("queued", "running") for job in _jobs.values()):
+            raise HTTPException(status_code=409, detail="Ya hay un entrenamiento de texto activo. Espera a que termine.")
     job_id = str(uuid.uuid4())
     cfg = payload.model_dump()
     with _lock:
