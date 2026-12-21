@@ -97,7 +97,7 @@ def build_network(hidden_layers: list[int], activation: str, task: str, input_fe
 
 
 def network_snapshot(model, features, sizes):
-    display_sizes = [min(size, 12) for size in sizes]
+    display_sizes = [min(size, 16) for size in sizes]
     probe = features[:12]
     layer_activations = [probe[:1, :display_sizes[0]].squeeze(0).detach().tolist()]
     current = probe
