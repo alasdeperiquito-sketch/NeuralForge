@@ -214,7 +214,7 @@ def update_progress(job_id, **values):
 
 def current_status(job_id):
     with db_connection() as connection, connection.cursor() as cursor:
-        cursor.execute("select status from public.neuralforge_training_jobs where id=%s and user_id=%s", (job_id, user_id))
+        cursor.execute("select status from public.neuralforge_training_jobs where id=%s", (job_id,))
         return cursor.fetchone()
 
 
@@ -376,7 +376,7 @@ async def create_uploaded_training(payload: UploadedTrainingRequest, user_id: st
 @router.get("/api/training/custom-runs/{job_id}")
 async def get_custom_training(job_id: str, user_id: str = Depends(require_user)):
     with db_connection() as connection, connection.cursor() as cursor:
-        cursor.execute("select id, model_id, name, trainer_type, dataset, status, epochs, epoch, progress, loss, accuracy, rmse, network, error, created_at, started_at, updated_at, finished_at from public.neuralforge_training_jobs where id=%s", (job_id,))
+        cursor.execute("select id, model_id, name, trainer_type, dataset, status, epochs, epoch, progress, loss, accuracy, rmse, network, error, created_at, started_at, updated_at, finished_at from public.neuralforge_training_jobs where id=%s and user_id=%s", (job_id, user_id))
         row = cursor.fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Entrenamiento no encontrado.")
