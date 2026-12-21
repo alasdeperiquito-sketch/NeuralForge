@@ -106,8 +106,8 @@ def save_model(model_id: str, model: torch.nn.Module, epochs: int, loss: float, 
             cursor.execute(
                 """
                 insert into public.neuralforge_models
-                    (id, name, model_type, architecture, weights, metrics)
-                values (%s, %s, %s, %s, %s, %s)
+                    (id, name, model_type, architecture, weights, metrics, user_id)
+                values (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (model_id, name, "mlp-circles",
                  psycopg.types.json.Jsonb(architecture), buffer.getvalue(),
@@ -215,7 +215,8 @@ async def create_training_run(payload: TrainingRequest, background_tasks: Backgr
             "progress": 0,
             "loss": None,
             "accuracy": None,
-            "created_at": datetime.now(timezone.utc).isoformat(),\n            "user_id": user_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "user_id": user_id,
         }
 
     background_tasks.add_task(train_demo, job_id, model_id, payload.epochs, user_id)
@@ -238,10 +239,10 @@ async def list_models(user_id: str = Depends(require_user)):
             cursor.execute(
                 """
                 select id, name, model_type, architecture, metrics, created_at
-                from public.neuralforge_models
+                from public.neuralforge_models where user_id = %s
                 order by created_at desc
                 limit 100
-                """
+                """, (user_id,)
             )
             rows = cursor.fetchall()
     return {
@@ -266,9 +267,9 @@ async def get_model(model_id: uuid.UUID, user_id: str = Depends(require_user)):
             cursor.execute(
                 """
                 select id, name, model_type, architecture, metrics, created_at
-                from public.neuralforge_models where id = %s
+                from public.neuralforge_models where id = %s and user_id = %s
                 """,
-                (model_id,),
+                (model_id, user_id),
             )
             row = cursor.fetchone()
     if row is None:
@@ -288,8 +289,8 @@ async def delete_model(model_id: uuid.UUID, user_id: str = Depends(require_user)
     with database_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
-                "delete from public.neuralforge_models where id = %s returning id",
-                (model_id,),
+                "delete from public.neuralforge_models where id = %s and user_id = %s returning id",
+                (model_id, user_id),
             )
             deleted = cursor.fetchone()
     if deleted is None:
@@ -302,8 +303,8 @@ async def predict(model_id: uuid.UUID, payload: PredictionRequest, user_id: str 
     with database_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
-                "select model_type, weights, architecture from public.neuralforge_models where id = %s",
-                (model_id,),
+                "select model_type, weights, architecture from public.neuralforge_models where id = %s and user_id = %s",
+                (model_id, user_id),
             )
             row = cursor.fetchone()
     if row is None:
