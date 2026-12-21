@@ -199,3 +199,33 @@
 .danger-action{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(248,113,113,.35);background:rgba(248,113,113,.08);color:#fca5a5;border-radius:9px;padding:8px 11px;cursor:pointer}
 .danger-action:disabled,.secondary-action:disabled{opacity:.5;cursor:wait}
 @media(max-width:760px){.manager-title-row{flex-direction:column}.manager-capabilities-grid{grid-template-columns:1fr}.manager-job-top,.manager-job-bottom{align-items:flex-start;flex-direction:column}}
+
+
+/* NeuralForge native confirmation dialogs and global notifications */
+.nf-modal-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(4,4,10,.76);backdrop-filter:blur(7px);animation:nfFadeIn .16s ease-out}
+.nf-confirm-modal{width:min(440px,100%);padding:24px;background:linear-gradient(155deg,#1b1928,#11111b 72%);border:1px solid #55436f;border-radius:16px;box-shadow:0 24px 80px #000b;animation:nfModalIn .18s ease-out}
+.nf-confirm-icon{width:42px;height:42px;display:grid;place-items:center;border:1px solid #75435a;border-radius:12px;background:#321c2a;color:#f1a4b7}
+.nf-confirm-modal h2{margin:17px 0 8px;color:#f2edf9;font-size:17px;letter-spacing:-.3px}
+.nf-confirm-modal p{margin:0;color:#a8a2b8;font-size:12px;line-height:1.7}
+.nf-confirm-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:24px}
+.nf-confirm-actions button{padding:9px 14px;border-radius:8px;font-size:11px;font-weight:650;transition:transform .15s,background .15s}
+.nf-confirm-actions button:active{transform:scale(.97)}
+.nf-modal-secondary{border:1px solid #3b374d;background:#211f2d;color:#d4cde2}
+.nf-modal-secondary:hover{background:#2b2839}
+.nf-modal-danger{border:1px solid #a34d68;background:linear-gradient(135deg,#87344f,#62283f);color:#fff0f4}
+.nf-modal-danger:hover{background:linear-gradient(135deg,#a13d5c,#743049)}
+.nf-toast-stack{position:fixed;right:22px;bottom:44px;z-index:900;display:flex;flex-direction:column;gap:10px;width:min(370px,calc(100vw - 28px));pointer-events:none}
+.nf-toast{display:flex;align-items:flex-start;gap:12px;padding:15px 14px;background:linear-gradient(145deg,#1c1a2a,#11111b);border:1px solid #4b3b67;border-radius:13px;box-shadow:0 15px 45px #0009;pointer-events:auto;animation:nfToastIn .28s cubic-bezier(.2,.8,.2,1)}
+.nf-toast-icon{width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;border-radius:10px;background:#153329;border:1px solid #28644b;color:#69dfae}
+.nf-toast-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px}
+.nf-toast-copy b{font-size:12px;color:#e9e3f5}
+.nf-toast-copy span{font-size:11px;color:#a7a1b6;overflow-wrap:anywhere}
+.nf-toast-copy a{align-self:flex-start;margin-top:4px;color:#c7a9ff;text-decoration:none;font-size:10px;font-weight:700}
+.nf-toast-copy a:hover{text-decoration:underline}
+.nf-toast-close{display:grid;place-items:center;width:25px;height:25px;flex:0 0 25px;border-radius:6px;color:#8e879e}
+.nf-toast-close:hover{background:#30283d;color:#eee5ff}
+@keyframes nfFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes nfModalIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes nfToastIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:translateX(0)}}
+@media(max-width:600px){.nf-toast-stack{right:12px;bottom:36px;width:calc(100vw - 24px)}.nf-confirm-modal{padding:20px}.nf-confirm-actions button{flex:1}}
+@media(prefers-reduced-motion:reduce){.nf-modal-backdrop,.nf-confirm-modal,.nf-toast{animation:none}}
