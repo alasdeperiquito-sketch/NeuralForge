@@ -34,10 +34,13 @@ def verify_access_token(authorization: str | None) -> str:
 def require_user(
     authorization: str | None = Header(default=None),
     nf_guest: str | None = Cookie(default=None),
+    x_neuralforge_guest: str | None = Header(default=None),
 ) -> str:
     if authorization:
         return verify_access_token(authorization)
+    # Cross-site browsers may block the HttpOnly guest cookie. Accept the
+    # server-issued UUID in a dedicated header as a fallback for guest sessions.
     try:
-        return str(uuid.UUID(nf_guest or ""))
+        return str(uuid.UUID(x_neuralforge_guest or nf_guest or ""))
     except ValueError:
         raise HTTPException(status_code=401, detail="No se encontró la sesión de invitado. Recarga la página.")
