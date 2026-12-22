@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type Dispatch, type SetStateAction } from "react";
+import { apiFetch } from "../lib/api";
 
 const API = "https://neuralforge-api-qtzm.onrender.com";
 const STORAGE_KEY = "neuralforge.activeTrainingJob";
@@ -47,7 +48,7 @@ export function TrainingProvider({ children }: { children: ReactNode }) {
       try { id = sessionStorage.getItem(STORAGE_KEY) ?? ""; } catch { return; }
       if (!id) return;
       try {
-        const response = await fetch(`${API}/api/training/custom-runs/${encodeURIComponent(id)}`);
+        const response = await apiFetch(`${API}/api/training/custom-runs/${encodeURIComponent(id)}`);
         if (!response.ok) {
           if (response.status === 404) sessionStorage.removeItem(STORAGE_KEY);
           return;
@@ -65,7 +66,7 @@ export function TrainingProvider({ children }: { children: ReactNode }) {
     let active = true;
     const timer = window.setInterval(async () => {
       try {
-        const response = await fetch(`${API}/api/training/custom-runs/${encodeURIComponent(job.id)}`);
+        const response = await apiFetch(`${API}/api/training/custom-runs/${encodeURIComponent(job.id)}`);
         if (!response.ok) return;
         const updated: TrainingJob = await response.json();
         if (active) setJob(updated);
