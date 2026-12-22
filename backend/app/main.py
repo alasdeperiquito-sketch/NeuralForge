@@ -15,7 +15,7 @@ from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, Header, HTTPExcep
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from .auth import require_user, verify_access_token
-from .custom_training import build_network, router as custom_training_router
+from .custom_training import build_network, router as custom_training_router, start_training_worker
 from .text_training import router as text_training_router
 from .api_access import router as api_access_router
 from .runtime import TORCH_TRAINING_LOCK
@@ -42,7 +42,7 @@ app.add_middleware(
     allow_origins=origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-NeuralForge-Guest"],
 )
 
 jobs: dict[str, dict[str, Any]] = {}
@@ -50,6 +50,14 @@ jobs_lock = threading.Lock()
 app.include_router(custom_training_router)
 app.include_router(text_training_router)
 app.include_router(api_access_router)
+
+@app.on_event("startup")
+async def start_inline_custom_training_worker():
+    # Keep custom MLP training operational without a separately billed Render
+    # worker. The API already loads PyTorch; the worker thread shares that process.
+    # Set ENABLE_INLINE_CUSTOM_TRAINING_WORKER=false if a dedicated worker is deployed.
+    if os.getenv("ENABLE_INLINE_CUSTOM_TRAINING_WORKER", "true").lower() in ("1", "true", "yes", "on"):
+        start_training_worker()
 
 
 class TrainingRequest(BaseModel):
@@ -184,7 +192,9 @@ async def create_guest_session(response: Response, nf_guest: str | None = Cookie
         key="nf_guest", value=guest_id, max_age=60 * 60 * 24 * 365,
         httponly=True, secure=(same_site == "none"), samesite=same_site, path="/",
     )
-    return {"guest": True}
+    # Return the same opaque UUID so the frontend can send it in a header if
+    # the browser blocks third-party cookies between Lovable and Render.
+    return {"guest": True, "guest_id": guest_id}
 
 
 @app.post("/api/session/sync")
